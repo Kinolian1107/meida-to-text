@@ -58,10 +58,16 @@ class Settings(BaseSettings):
     ytdlp_sleep_seconds: int = 5
     ytdlp_pot_provider_url: str = "http://127.0.0.1:14416"
     # Comma-separated yt-dlp player clients; empty hands the choice back to yt-dlp.
-    # Pinned because yt-dlp's own default (android_vr) now 403s on every media URL,
+    # Pinned because yt-dlp's own default (android_vr) 403s on every media URL,
     # and web_safari is SABR-only. Overridable so a future YouTube change is a
     # config edit rather than a code change.
-    ytdlp_player_clients: str = "tv_simply,web_embedded"
+    # 2026-10-29: tv_simply GVS URLs 403 even with a fresh PO token, and yt-dlp
+    # prefers those formats whenever tv_simply is listed (398+251-3), so the
+    # working web_embedded formats never get selected. web has no https formats;
+    # mweb 403s too. web_embedded alone downloads 720p. Do not add tv_simply back.
+    # 2026-11-28: this still holds on yt-dlp 2026.11.23. https adaptive is
+    # SABR-skipped, so the selector lands on m3u8 720p, which downloads.
+    ytdlp_player_clients: str = "web_embedded"
     # Absolute path to the JS runtime yt-dlp uses to solve n challenges; empty
     # auto-resolves the deno binary sitting next to this interpreter.
     ytdlp_js_runtime_path: str = ""
