@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.api import subscriptions as subs_api
 from app.config import Settings
+from app.db.category_store import CategoryStore
 from app.db.sqlite_store import SQLiteStore
 from app.db.subscription_store import SubscriptionStore
 from app.pipeline import subscriptions as subs
@@ -231,6 +232,7 @@ def _client(env) -> TestClient:
     app.state.store = env.store
     app.state.sub_store = env.subs
     app.state.poller = env.poller
+    app.state.category_store = CategoryStore(env.store)
     return TestClient(app)
 
 

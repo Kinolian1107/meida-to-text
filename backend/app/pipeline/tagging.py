@@ -6,6 +6,7 @@ from typing import Any
 from app.config import Settings
 from app.db.lancedb_store import LanceDBStore
 from app.db.sqlite_store import SQLiteStore
+from app.pipeline.categorize import categorize_video
 from app.pipeline.cloud_llm import CloudLLMClient, load_prompt_file
 from app.pipeline.embeddings import embed_text_remote
 from app.pipeline.merge import _extract_json
@@ -79,11 +80,11 @@ async def finalize_summary_extras(
     title: str,
     summary_row: dict[str, Any],
 ) -> None:
-    """After a summary is persisted: compute its embedding and AI tags.
+    """After a summary is persisted: compute its embedding, AI tags and category.
 
     Shared by the manual /summarize endpoint and the orchestrator's
     auto-generated first summary so both paths behave identically.
-    Never raises — each half degrades independently on failure.
+    Never raises — each part degrades independently on failure.
     """
     content = summary_row.get("content") or ""
     vector = await embed_text_remote(content, settings)
@@ -96,3 +97,15 @@ async def finalize_summary_extras(
         # Only overwrite AI tags when generation actually succeeded, so a
         # transient LLM failure doesn't wipe out a previously good set.
         store.replace_ai_tags(video_id, tags)
+
+    try:
+        await categorize_video(
+            client=client,
+            settings=settings,
+            store=store,
+            video_id=video_id,
+            title=title,
+            summary_text=content,
+        )
+    except Exception:
+        logger.exception("categorize_video failed video=%s", video_id)

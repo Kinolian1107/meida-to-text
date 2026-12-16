@@ -21,6 +21,7 @@ async def submit_youtube(
     hotwords: str = "",
     account_id: str | None = None,
     category: str | None = None,
+    category_source: str | None = None,
 ) -> str:
     video_id = store.create_video(
         filename=probe.get("title") or url,
@@ -31,7 +32,10 @@ async def submit_youtube(
         hotwords=hotwords,
         caption_source=probe.get("caption_source") or "none",
         meta={**probe, "account_id": account_id},
-        category=category,
+        category=category or None,
+        category_source=category_source if category else None,
+        channel_id=probe.get("channel_id"),
+        channel_name=probe.get("channel"),
     )
     if account_id:
         store.update_video(video_id, used_account=account_id)

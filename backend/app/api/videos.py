@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import mimetypes
+import re
 import shutil
 from pathlib import Path
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
@@ -11,6 +12,7 @@ from fastapi.responses import FileResponse, Response
 
 logger = logging.getLogger(__name__)
 
+from app.api.categories import require_category, start_of_today_utc
 from app.security.account_store import materialize_youtube_cookies
 from app.models.schemas import (
     STAGE_LABELS,
@@ -137,6 +139,26 @@ def _translation_tasks(app) -> dict[str, asyncio.Task]:
     return tasks
 
 
+def _subscriptions_by_channel(request: Request) -> dict[str, str]:
+    return {s["channel_id"]: s["id"] for s in request.app.state.sub_store.list()}
+
+
+def _channel_fields(video: dict, subscriptions: dict[str, str]) -> dict:
+    channel_id = video.get("channel_id")
+    return {
+        "category": video.get("category") or None,
+        "channel_name": video.get("channel_name"),
+        "channel_key": channel_id or video.get("channel_name"),
+        "subscription_id": subscriptions.get(channel_id) if channel_id else None,
+    }
+
+
+def _excerpt(markdown: str, limit: int = 120) -> str:
+    text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", markdown)
+    text = re.sub(r"^[ \t]*(?:[#>]+|[-*+]|\d+\.)[ \t]+", "", text, flags=re.MULTILINE)
+    return " ".join(re.sub(r"[*_`]", "", text).split())[:limit]
+
+
 def _media_type_from_name(filename: str) -> tuple[str, str]:
     ext = Path(filename).suffix.lower()
     media_type = (
@@ -157,6 +179,7 @@ async def _create_from_upload(
     data: bytes,
     topic: str,
     hotwords: str,
+    category: str | None,
 ) -> str:
     if not data:
         raise HTTPException(400, "Empty file")
@@ -169,6 +192,8 @@ async def _create_from_upload(
         source_type=source_type,
         topic=topic,
         hotwords=hotwords,
+        category=category,
+        category_source="manual" if category else None,
     )
     await asyncio.to_thread(
         save_upload,
@@ -188,8 +213,10 @@ async def upload_video(
     file: UploadFile = File(...),
     topic: str = Form(""),
     hotwords: str = Form(""),
+    category: str = Form(""),
 ):
     settings, store, worker = _deps(request)
+    chosen = require_category(request.app.state.category_store, category)
     data = await file.read()
     video_id = await _create_from_upload(
         settings=settings,
@@ -199,6 +226,7 @@ async def upload_video(
         data=data,
         topic=topic,
         hotwords=hotwords,
+        category=chosen,
     )
     return VideoCreateResponse(id=video_id, status="pending")
 
@@ -209,8 +237,10 @@ async def upload_batch(
     files: list[UploadFile] = File(...),
     topic: str = Form(""),
     hotwords: str = Form(""),
+    category: str = Form(""),
 ):
     settings, store, worker = _deps(request)
+    chosen = require_category(request.app.state.category_store, category)
     if not files:
         raise HTTPException(400, "No files")
     ids: list[str] = []
@@ -224,6 +254,7 @@ async def upload_batch(
             data=data,
             topic=topic,
             hotwords=hotwords,
+            category=chosen,
         )
         ids.append(vid)
     return BatchUploadResponse(ids=ids)
@@ -232,6 +263,7 @@ async def upload_batch(
 @router.post("/from-youtube", response_model=VideoCreateResponse)
 async def from_youtube(request: Request, body: YoutubeSubmitRequest):
     settings, store, worker = _deps(request)
+    category = require_category(request.app.state.category_store, body.category)
     cookie_path = materialize_youtube_cookies(settings, store, body.account_id)
     old = settings.youtube_cookies_file
     if cookie_path:
@@ -251,6 +283,8 @@ async def from_youtube(request: Request, body: YoutubeSubmitRequest):
         topic=body.topic,
         hotwords=body.hotwords,
         account_id=body.account_id,
+        category=category,
+        category_source="manual",
     )
     return VideoCreateResponse(id=video_id, status="pending")
 
@@ -258,7 +292,10 @@ async def from_youtube(request: Request, body: YoutubeSubmitRequest):
 @router.post("/from-url", response_model=VideoCreateResponse)
 async def from_url(request: Request, body: DirectUrlSubmitRequest):
     _, store, worker = _deps(request)
+    category = require_category(request.app.state.category_store, body.category)
     video_id = store.create_video(
+        category=category,
+        category_source="manual" if category else None,
         filename=body.url.rsplit("/", 1)[-1] or body.url,
         media_type="video",
         source_type="direct_url",
@@ -273,7 +310,10 @@ async def from_url(request: Request, body: DirectUrlSubmitRequest):
 @router.post("/from-google-drive", response_model=VideoCreateResponse)
 async def from_google_drive(request: Request, body: GoogleDriveSubmitRequest):
     _, store, worker = _deps(request)
+    category = require_category(request.app.state.category_store, body.category)
     video_id = store.create_video(
+        category=category,
+        category_source="manual" if category else None,
         filename="google-drive",
         media_type="video",
         source_type="google_drive",
@@ -339,6 +379,11 @@ async def list_videos(
     q: str | None = None,
     search_mode: str = "keyword",
     tags: str | None = None,
+    category: str | None = None,
+    uncategorized: bool = False,
+    channel: str | None = None,
+    active: bool = False,
+    today: bool = False,
     page: int = 1,
     page_size: int = 20,
 ):
@@ -361,7 +406,15 @@ async def list_videos(
         keyword = q
 
     rows = store.list_videos(
-        status=status, keyword=keyword, tag_ids=tag_ids, video_ids=video_ids
+        status=status,
+        keyword=keyword,
+        tag_ids=tag_ids,
+        video_ids=video_ids,
+        category=category,
+        uncategorized=uncategorized,
+        channel=channel,
+        active=active,
+        since=start_of_today_utc() if today else None,
     )
 
     total = len(rows)
@@ -370,10 +423,14 @@ async def list_videos(
     start = (page - 1) * page_size
     page_rows = rows[start : start + page_size]
 
-    tags_by_video = store.get_tags_for_videos([r["id"] for r in page_rows])
+    page_ids = [r["id"] for r in page_rows]
+    tags_by_video = store.get_tags_for_videos(page_ids)
+    summaries = store.get_latest_summaries(page_ids)
+    subscriptions = _subscriptions_by_channel(request)
     items = []
     for r in page_rows:
-        job = store.get_job(r["id"])
+        job = store.get_job(r["id"]) or {}
+        summary = summaries.get(r["id"])
         items.append(
             VideoListItem(
                 id=r["id"],
@@ -384,10 +441,14 @@ async def list_videos(
                 duration_sec=r.get("duration_sec"),
                 upload_time=r.get("upload_time"),
                 caption_source=r.get("caption_source") or "none",
-                progress=(job or {}).get("progress") or 0,
+                progress=job.get("progress") or 0,
+                stage_label=job.get("stage_label") or STAGE_LABELS.get(r["status"], ""),
                 error_code=r.get("error_code"),
                 source_url=r.get("source_url") or None,
                 has_media=_resolve_media_path(settings, r) is not None,
+                **_channel_fields(r, subscriptions),
+                summary_id=summary["id"] if summary else None,
+                excerpt=_excerpt(summary["content"]) if summary else "",
                 tags=[TagItem(**t) for t in tags_by_video.get(r["id"], [])],
             )
         )
@@ -397,7 +458,7 @@ async def list_videos(
 @router.get("/{video_id}", response_model=VideoStatusResponse)
 @router.get("/{video_id}/status", response_model=VideoStatusResponse)
 async def video_status(request: Request, video_id: str):
-    _, store, _ = _deps(request)
+    settings, store, _ = _deps(request)
     video = store.get_video(video_id)
     if not video:
         raise HTTPException(404, "Video not found")
@@ -415,6 +476,11 @@ async def video_status(request: Request, video_id: str):
         source_type=video.get("source_type") or "upload_video",
         filename=video.get("filename") or "",
         source_url=video.get("source_url") or None,
+        upload_time=video.get("upload_time"),
+        media_type=video.get("media_type") or "video",
+        has_media=_resolve_media_path(settings, video) is not None,
+        **_channel_fields(video, _subscriptions_by_channel(request)),
+        tags=[TagItem(**t) for t in store.get_tags_for_videos([video_id])[video_id]],
         can_retranscribe_locally=caption in ("auto", "manual"),
         correction=_correction_info(request, video_id),
     )

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from app.config import Settings
+from app.db.category_store import CategoryStore
 from app.db.sqlite_store import SQLiteStore
 from app.db.subscription_store import SubscriptionStore
 from app.pipeline.source_identity import LookupQuery, collect_matches
@@ -180,8 +181,10 @@ class SubscriptionPoller:
         )
         if existing:
             video = existing[0].video
-            if not video.get("category"):
-                self.store.update_video(video["id"], category=sub["category"])
+            if sub["category"] and not video.get("category"):
+                CategoryStore(self.store).assign(
+                    video["id"], sub["category"], "subscription"
+                )
             self.subs.set_item(yt_video_id, state="queued", video_id=video["id"])
             return None
 
@@ -207,6 +210,7 @@ class SubscriptionPoller:
             url=url,
             probe=probe,
             category=sub["category"],
+            category_source="subscription",
         )
         self.subs.set_item(yt_video_id, state="queued", video_id=video_id)
         logger.info("Subscription %s queued %s as %s", sub["title"], yt_video_id, video_id)

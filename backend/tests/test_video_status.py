@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.api import videos
 from app.config import Settings
 from app.db.sqlite_store import SQLiteStore
+from app.db.subscription_store import SubscriptionStore
 
 
 @pytest.mark.parametrize("source_url", ["https://youtu.be/aaaaaaaaaaa", None])
@@ -22,6 +23,7 @@ def test_status_exposes_source_url(tmp_path: Path, source_url: str | None):
     app.state.settings = Settings(data_dir=tmp_path)
     app.state.store = store
     app.state.worker = None
+    app.state.sub_store = SubscriptionStore(store)
 
     body = TestClient(app).get(f"/api/videos/{video_id}/status").json()
 

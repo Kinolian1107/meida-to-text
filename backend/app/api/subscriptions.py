@@ -2,14 +2,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import sqlite3
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from app.api.categories import LOCAL_TZ, require_category
 from app.pipeline.source_identity import extract_youtube_video_id
+from app.pipeline.subscription_create import (
+    AlreadySubscribedError,
+    FeedUnavailableError,
+    create_channel_subscription,
+)
 from app.pipeline.youtube_feed import (
     InvalidChannelError,
     normalize_channel_input,
@@ -21,17 +25,17 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["subscriptions"])
 
 DEFAULT_CATEGORY = "財經"
-LOCAL_TZ = ZoneInfo("Asia/Taipei")
 
 
 class SubscriptionCreate(BaseModel):
     url: str = Field(min_length=1, max_length=500)
-    category: str = Field(default=DEFAULT_CATEGORY, min_length=1, max_length=40)
+    # Blank means "classify each new video on its own".
+    category: str = Field(default="", max_length=40)
     backfill: bool = False
 
 
 class SubscriptionPatch(BaseModel):
-    category: str | None = Field(default=None, min_length=1, max_length=40)
+    category: str | None = Field(default=None, max_length=40)
     enabled: bool | None = None
 
 
@@ -68,12 +72,30 @@ async def list_subscriptions(request: Request):
     return request.app.state.sub_store.list()
 
 
+async def _subscribe(
+    request: Request, channel_id: str, title: str, category: str, backfill: bool
+):
+    state = request.app.state
+    try:
+        return await create_channel_subscription(
+            poller=state.poller,
+            subs=state.sub_store,
+            channel_id=channel_id,
+            title=title,
+            category=category,
+            backfill=backfill,
+        )
+    except AlreadySubscribedError as exc:
+        raise HTTPException(409, "這個頻道已經訂閱了") from exc
+    except FeedUnavailableError as exc:
+        logger.warning("Initial feed fetch failed for %s: %s", channel_id, exc)
+        raise HTTPException(502, "讀不到這個頻道的影片清單，請稍後再試") from exc
+
+
 @router.post("/subscriptions", response_model=SubscriptionItem, status_code=201)
 async def create_subscription(request: Request, body: SubscriptionCreate):
     state = request.app.state
-    category = body.category.strip()
-    if not category:
-        raise HTTPException(400, "分類不可為空白")
+    category = require_category(state.category_store, body.category) or ""
     try:
         normalize_channel_input(body.url)
         channel_id, title = await asyncio.to_thread(resolve_channel, body.url, state.settings)
@@ -82,39 +104,46 @@ async def create_subscription(request: Request, body: SubscriptionCreate):
     except Exception as exc:
         logger.warning("Channel resolve failed: %s", exc)
         raise HTTPException(502, "向 YouTube 查詢頻道失敗，請稍後再試") from exc
+    return await _subscribe(request, channel_id, title, category, body.backfill)
 
-    subs = state.sub_store
-    if subs.get_by_channel(channel_id):
-        raise HTTPException(409, "這個頻道已經訂閱了")
 
-    # Read the current uploads before creating anything: without this baseline
-    # the first poll could treat the channel's back catalogue as new.
-    try:
-        entries = await asyncio.to_thread(state.poller.fetch_entries, channel_id, state.settings)
-    except Exception as exc:
-        logger.warning("Initial feed fetch failed for %s: %s", channel_id, exc)
-        raise HTTPException(502, "讀不到這個頻道的影片清單，請稍後再試") from exc
+@router.post("/videos/{video_id}/subscribe", response_model=SubscriptionItem, status_code=201)
+async def subscribe_from_video(request: Request, video_id: str):
+    """Subscribe to the channel a library video came from."""
+    state = request.app.state
+    video = state.store.get_video(video_id)
+    if not video:
+        raise HTTPException(404, "Video not found")
+    if video["source_type"] != "youtube":
+        raise HTTPException(400, "只有 YouTube 影片可以訂閱頻道")
 
-    waiting = await state.poller.pick_initial_waiting(entries, backfill=body.backfill)
-    # No await between create and seeding: the poller must not see a half-seeded row.
-    try:
-        sub = subs.create(channel_id=channel_id, title=title, category=category)
-    except sqlite3.IntegrityError as exc:
-        raise HTTPException(409, "這個頻道已經訂閱了") from exc
-
-    subs.seed(sub["id"], waiting, state="waiting")
-    subs.seed(sub["id"], [e.video_id for e in entries])
-    return sub
+    channel_id, title = video.get("channel_id"), video.get("channel_name")
+    if not channel_id:
+        try:
+            probe = await asyncio.to_thread(
+                state.poller.probe, video.get("source_url") or "", state.settings
+            )
+        except Exception as exc:
+            logger.warning("Channel lookup failed for %s: %s", video_id, exc)
+            raise HTTPException(
+                502, "查不到這支影片的頻道（可能已下架），請改貼頻道網址"
+            ) from exc
+        channel_id = probe.get("channel_id")
+        if not channel_id:
+            raise HTTPException(502, "YouTube 沒有回傳這支影片的頻道，請改貼頻道網址")
+        title = probe.get("channel") or title or channel_id
+        state.category_store.set_channel(video_id, channel_id, title)
+    return await _subscribe(
+        request, channel_id, title or channel_id, video.get("category") or "", backfill=False
+    )
 
 
 @router.patch("/subscriptions/{sub_id}", response_model=SubscriptionItem)
 async def patch_subscription(request: Request, sub_id: str, body: SubscriptionPatch):
     fields = body.model_dump(exclude_none=True)
     if "category" in fields:
-        category = fields["category"].strip()
-        if not category:
-            raise HTTPException(400, "分類不可為空白")
-        fields = {**fields, "category": category}
+        category = require_category(request.app.state.category_store, fields["category"])
+        fields = {**fields, "category": category or ""}
     sub = request.app.state.sub_store.update(sub_id, **fields)
     if sub is None:
         raise HTTPException(404, "Subscription not found")
@@ -159,7 +188,7 @@ async def digest(
                 youtube_id=extract_youtube_video_id(r.get("source_url") or ""),
                 date=added.astimezone(LOCAL_TZ).date().isoformat(),
                 title=r["filename"],
-                channel=channel,
+                channel=r.get("channel_name") or channel,
                 source_url=r.get("source_url"),
                 status=r["status"],
                 error_code=r.get("error_code"),
