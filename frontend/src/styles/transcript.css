@@ -1,0 +1,78 @@
+.segment {
+  border-left: 3px solid var(--line);
+  padding: 0.55rem 0.75rem;
+  margin: 0.5rem 0;
+  width: 100%;
+  min-width: 0;
+  background: color-mix(in srgb, var(--bg-2) 55%, transparent);
+}
+
+.segment-edit {
+  display: block;
+  width: 100%;
+  max-width: none;
+  margin-top: 0.45rem;
+  min-width: 0;
+}
+
+.segment-edit textarea {
+  display: block;
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  min-height: 160px;
+  line-height: 1.55;
+  font-size: 1rem;
+  padding: 0.75rem 0.85rem;
+  background: var(--input);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+
+.segment.frame {
+  border-left-color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2) 7%, var(--bg-2));
+}
+
+.segment.speech {
+  border-left-color: var(--accent);
+}
+
+.segment-text {
+  cursor: text;
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.segment-text:hover {
+  color: color-mix(in srgb, var(--ink) 88%, var(--accent));
+}
+
+.segment-text.zh {
+  margin-top: 0.3rem;
+  padding-left: 0.6rem;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  color: color-mix(in srgb, var(--ink) 82%, var(--accent));
+  cursor: default;
+}
+
+.seg-meta {
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-bottom: 0.35rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.seg-meta button.secondary {
+  padding: 0.2rem 0.55rem;
+  font-size: 0.8rem;
+}
+
+.frame-thumb {
+  max-width: 220px;
+  display: block;
+  margin-top: 0.4rem;
+  border: 1px solid var(--line);
+}
