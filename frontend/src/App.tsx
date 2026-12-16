@@ -1,5 +1,7 @@
 import { Link, Navigate, Route, Routes } from "react-router-dom";
 import UploadPage from "./pages/UploadPage";
+import DailyPage from "./pages/DailyPage";
+import SubscriptionsPage from "./pages/SubscriptionsPage";
 import LibraryPage from "./pages/LibraryPage";
 import ProgressPage from "./pages/ProgressPage";
 import TimelinePage from "./pages/TimelinePage";
@@ -17,6 +19,8 @@ export default function App() {
         </Link>
         <nav>
           <Link to="/">上傳</Link>
+          <Link to="/daily">每日更新</Link>
+          <Link to="/subscriptions">訂閱</Link>
           <Link to="/library">項目庫</Link>
           <Link to="/cross">跨檔彙整</Link>
           <Link to="/prompts">Prompt</Link>
@@ -26,6 +30,8 @@ export default function App() {
       <main>
         <Routes>
           <Route path="/" element={<UploadPage />} />
+          <Route path="/daily" element={<DailyPage />} />
+          <Route path="/subscriptions" element={<SubscriptionsPage />} />
           <Route path="/library" element={<LibraryPage />} />
           <Route path="/cross" element={<CrossPage />} />
           <Route path="/prompts" element={<PromptsPage />} />

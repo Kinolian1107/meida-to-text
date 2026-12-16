@@ -806,6 +806,28 @@ button.tag-chip {
   line-height: 1.6;
 }
 
+.digest-item > summary {
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.summary-source {
+  margin-bottom: 0.75rem;
+  overflow-wrap: anywhere;
+  font-size: 0.88rem;
+}
+
+.digest-links {
+  margin: 0.5rem 0 0.75rem;
+}
+
+label.inline-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
 .markdown-body > *:first-child {
   margin-top: 0;
 }

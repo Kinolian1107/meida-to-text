@@ -55,7 +55,8 @@ class SQLiteStore:
                     local_media_path TEXT,
                     error_code TEXT,
                     error_message TEXT,
-                    meta_json TEXT DEFAULT '{}'
+                    meta_json TEXT DEFAULT '{}',
+                    category TEXT
                 );
 
                 CREATE TABLE IF NOT EXISTS timeline_segments (
@@ -168,6 +169,11 @@ class SQLiteStore:
                 conn.execute(
                     "ALTER TABLE timeline_segments ADD COLUMN text_zh TEXT"
                 )
+            video_cols = {
+                r[1] for r in conn.execute("PRAGMA table_info(videos)").fetchall()
+            }
+            if "category" not in video_cols:
+                conn.execute("ALTER TABLE videos ADD COLUMN category TEXT")
 
     def create_video(
         self,
@@ -180,6 +186,7 @@ class SQLiteStore:
         hotwords: str = "",
         caption_source: str = "none",
         meta: dict[str, Any] | None = None,
+        category: str | None = None,
     ) -> str:
         video_id = str(uuid.uuid4())
         now = _utc_now()
@@ -189,8 +196,8 @@ class SQLiteStore:
                 INSERT INTO videos (
                     id, filename, media_type, source_type, source_url,
                     caption_source, upload_time, updated_at, status,
-                    topic, hotwords, meta_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+                    topic, hotwords, meta_json, category
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)
                 """,
                 (
                     video_id,
@@ -204,6 +211,7 @@ class SQLiteStore:
                     topic,
                     hotwords,
                     json.dumps(meta or {}, ensure_ascii=False),
+                    category,
                 ),
             )
             conn.execute(
@@ -231,6 +239,7 @@ class SQLiteStore:
         keyword: str | None = None,
         tag_ids: list[str] | None = None,
         video_ids: list[str] | None = None,
+        category: str | None = None,
     ) -> list[dict[str, Any]]:
         """List videos with optional filters.
 
@@ -245,6 +254,9 @@ class SQLiteStore:
         if status:
             where.append("status = ?")
             params.append(status)
+        if category:
+            where.append("category = ?")
+            params.append(category)
         if keyword:
             like = f"%{keyword}%"
             where.append(
@@ -275,6 +287,14 @@ class SQLiteStore:
             rows.sort(key=lambda r: order.get(r["id"], len(order)))
 
         return rows
+
+    def list_categories(self) -> list[str]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT category FROM videos "
+                "WHERE category IS NOT NULL AND category != '' ORDER BY category"
+            ).fetchall()
+        return [r["category"] for r in rows]
 
     def update_video(self, video_id: str, **fields: Any) -> None:
         if not fields:

@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     # auto-resolves the deno binary sitting next to this interpreter.
     ytdlp_js_runtime_path: str = ""
 
+    # How often subscribed YouTube channels are checked for new uploads; 0 disables.
+    subscription_poll_minutes: int = 15
+
     scene_detector: str = "adaptive"  # adaptive | content
     content_threshold: float = 27.0
 

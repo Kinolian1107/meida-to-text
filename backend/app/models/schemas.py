@@ -71,6 +71,7 @@ class VideoStatusResponse(BaseModel):
     caption_source: CaptionSource = "none"
     source_type: SourceType | str = "upload_video"
     filename: str = ""
+    source_url: str | None = None
     can_retranscribe_locally: bool = False
     correction: CorrectionInfo | None = None
 

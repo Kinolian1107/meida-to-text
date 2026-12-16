@@ -6,12 +6,23 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import accounts, cross_analysis, prompts, tags, videos, ws, youtube_api
+from app.api import (
+    accounts,
+    cross_analysis,
+    prompts,
+    subscriptions,
+    tags,
+    videos,
+    ws,
+    youtube_api,
+)
 from app.config import get_settings
 from app.db.lancedb_store import LanceDBStore
 from app.db.sqlite_store import SQLiteStore
+from app.db.subscription_store import SubscriptionStore
 from app.models.schemas import HealthResponse
 from app.pipeline.orchestrator import PipelineOrchestrator
+from app.pipeline.subscriptions import SubscriptionPoller
 from app.pipeline.youtube import ytdlp_version
 from app.workers.job_worker import JobWorker
 
@@ -45,8 +56,16 @@ async def lifespan(app: FastAPI):
         settings.api_port,
         settings.job_queue_backend,
     )
+    sub_store = SubscriptionStore(store)
+    poller = SubscriptionPoller(
+        settings=settings, store=store, sub_store=sub_store, worker=worker
+    )
+    app.state.sub_store = sub_store
+    app.state.poller = poller
     await worker.start()
+    poller.start()
     yield
+    await poller.stop()
     await worker.stop()
 
 
@@ -70,6 +89,7 @@ app.include_router(youtube_api.router)
 app.include_router(accounts.router)
 app.include_router(cross_analysis.router)
 app.include_router(tags.router)
+app.include_router(subscriptions.router)
 app.include_router(ws.router)
 
 

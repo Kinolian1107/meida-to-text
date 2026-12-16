@@ -26,6 +26,8 @@ export type VideoStatus = {
   caption_source: string;
   source_type: string;
   filename: string;
+  // Absent on status objects built from WebSocket progress events.
+  source_url?: string | null;
   can_retranscribe_locally: boolean;
   correction?: CorrectionInfo | null;
 };
@@ -175,8 +177,57 @@ export type RelatedItem = {
   snippet: string;
 };
 
+export type Subscription = {
+  id: string;
+  channel_id: string;
+  title: string;
+  category: string;
+  enabled: boolean;
+  last_checked_at: string | null;
+  last_error: string | null;
+};
+
+export type DigestItem = {
+  id: string;
+  youtube_id: string | null;
+  date: string;
+  title: string;
+  channel: string | null;
+  source_url: string | null;
+  status: string;
+  error_code: string | null;
+  added_at: string;
+  summary: string | null;
+};
+
+export type DigestResponse = {
+  categories: string[];
+  items: DigestItem[];
+};
+
 export const api = {
   health: () => req<{ status: string; ytdlp_version: string | null }>("/health"),
+  digest: (category: string, days: number) =>
+    req<DigestResponse>(
+      `/api/digest?${new URLSearchParams({ category, days: String(days) }).toString()}`,
+    ),
+  listSubscriptions: () => req<Subscription[]>("/api/subscriptions"),
+  createSubscription: (url: string, category: string, backfill: boolean) =>
+    req<Subscription>("/api/subscriptions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, category, backfill }),
+    }),
+  updateSubscription: (id: string, patch: { category?: string; enabled?: boolean }) =>
+    req<Subscription>(`/api/subscriptions/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }),
+  deleteSubscription: (id: string) =>
+    req<{ ok: boolean }>(`/api/subscriptions/${id}`, { method: "DELETE" }),
+  checkSubscriptions: () =>
+    req<{ ok: boolean }>("/api/subscriptions/check-now", { method: "POST" }),
   listVideos: (params: VideoListParams = {}) => {
     const qs = new URLSearchParams();
     if (params.status) qs.set("status", params.status);

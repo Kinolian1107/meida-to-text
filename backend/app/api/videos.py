@@ -59,6 +59,7 @@ from app.pipeline.translate import (
     update_translation_meta,
 )
 from app.pipeline.youtube import probe_youtube
+from app.pipeline.youtube_submit import submit_youtube
 
 router = APIRouter(prefix="/api/videos", tags=["videos"])
 
@@ -242,22 +243,15 @@ async def from_youtube(request: Request, body: YoutubeSubmitRequest):
     finally:
         settings.youtube_cookies_file = old
 
-    video_id = store.create_video(
-        filename=probe.get("title") or body.url,
-        media_type="video",
-        source_type="youtube",
-        source_url=body.url,
+    video_id = await submit_youtube(
+        store=store,
+        worker=worker,
+        url=body.url,
+        probe=probe,
         topic=body.topic,
         hotwords=body.hotwords,
-        caption_source=probe.get("caption_source") or "none",
-        meta={**probe, "account_id": body.account_id},
+        account_id=body.account_id,
     )
-    if body.account_id:
-        store.update_video(video_id, used_account=body.account_id)
-    channel = probe.get("channel")
-    if channel:
-        store.add_video_tag(video_id, channel, kind="channel", source="channel")
-    await worker.enqueue(video_id)
     return VideoCreateResponse(id=video_id, status="pending")
 
 
@@ -420,6 +414,7 @@ async def video_status(request: Request, video_id: str):
         caption_source=caption,
         source_type=video.get("source_type") or "upload_video",
         filename=video.get("filename") or "",
+        source_url=video.get("source_url") or None,
         can_retranscribe_locally=caption in ("auto", "manual"),
         correction=_correction_info(request, video_id),
     )

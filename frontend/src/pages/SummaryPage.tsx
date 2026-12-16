@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, PromptTemplate, SummaryItem } from "../api";
+import { api, PromptTemplate, SummaryItem, VideoStatus } from "../api";
 
 export default function SummaryPage() {
   const { id = "" } = useParams();
@@ -16,6 +16,23 @@ export default function SummaryPage() {
   const [busy, setBusy] = useState(false);
   const [historyItem, setHistoryItem] = useState<SummaryItem | null>(null);
   const [promptOpen, setPromptOpen] = useState(false);
+  const [video, setVideo] = useState<VideoStatus | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setVideo(null);
+    api
+      .status(id)
+      .then((v) => {
+        if (!cancelled) setVideo(v);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
 
   async function refresh() {
     const list = await api.summaries(id);
@@ -79,6 +96,16 @@ export default function SummaryPage() {
   return (
     <div>
       <h1>摘要</h1>
+      {video && (
+        <div className="summary-source">
+          <div className="item-title">{video.filename}</div>
+          {video.source_url && /^https?:\/\//i.test(video.source_url) && (
+            <a href={video.source_url} target="_blank" rel="noreferrer">
+              {video.source_url} ↗
+            </a>
+          )}
+        </div>
+      )}
       <p className="muted">
         <Link to={`/timeline/${id}`}>時間軸</Link> · <Link to="/library">項目庫</Link> ·{" "}
         <Link to="/cross">跨檔彙整</Link>

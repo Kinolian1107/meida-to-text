@@ -169,6 +169,7 @@ def probe_youtube(url: str, settings: Settings) -> dict[str, Any]:
         "channel": info.get("channel") or info.get("uploader"),
         "channel_id": info.get("channel_id"),
         "live_status": live_status,
+        "timestamp": info.get("release_timestamp") or info.get("timestamp"),
     }
 
 
