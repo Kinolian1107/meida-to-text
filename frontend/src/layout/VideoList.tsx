@@ -125,7 +125,11 @@ export default function VideoList() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterKey, page, version]);
 
-  useEffect(() => listRef.current?.scrollTo(0, 0), [filterKey, page]);
+  // Braces matter: newer browsers return a Promise from scrollTo, and React
+  // would then call it as this effect's cleanup and crash the page.
+  useEffect(() => {
+    listRef.current?.scrollTo(0, 0);
+  }, [filterKey, page]);
 
   const data = result?.key === filterKey ? result.data : null;
   const items = data?.items ?? [];
