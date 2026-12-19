@@ -117,9 +117,6 @@ function VideoReader({ id }: { id: string }) {
   return (
     <article>
       <header className="reader-head">
-        <Link to={viewHref({ ...view, videoId: null })} className="reader-back">
-          ‹ 回清單
-        </Link>
         <h1>{video.filename}</h1>
         <div className="reader-meta muted">
           {video.channel_key && (

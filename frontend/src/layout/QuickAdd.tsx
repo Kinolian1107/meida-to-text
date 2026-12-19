@@ -6,6 +6,7 @@ import DuplicateDialog from "../components/DuplicateDialog";
 import { useLibrary } from "./LibraryContext";
 import { isMediaFile, lookupItem, MediaSource, parseInput, sourceLabel } from "./sources";
 import SubscribeDialog from "./SubscribeDialog";
+import { TOUCH_QUERY, useMediaQuery } from "./useMediaQuery";
 import { UNCATEGORIZED, useView, viewHref } from "./view";
 
 type Failure = { source: MediaSource; options: SubmitOptions; message: string };
@@ -31,6 +32,7 @@ export default function QuickAdd() {
   const { nav, refresh, notify, notifyError } = useLibrary();
   const view = useView();
   const navigate = useNavigate();
+  const isTouch = useMediaQuery(TOUCH_QUERY);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
@@ -114,7 +116,9 @@ export default function QuickAdd() {
     }
     setChannels((prev) => [...prev, ...parsed.channels]);
     void submit(parsed.sources);
-    inputRef.current?.focus();
+    // Refocusing would pop the on-screen keyboard back over the list.
+    if (isTouch) inputRef.current?.blur();
+    else inputRef.current?.focus();
   }
 
   // A single-line input silently glues pasted lines together.
@@ -174,12 +178,16 @@ export default function QuickAdd() {
 
   return (
     <div className="quick-add">
-      <form onSubmit={onSubmit}>
+      <form onSubmit={onSubmit} className={showOptions ? "expanded" : undefined}>
         <input
           ref={inputRef}
           value={text}
           aria-label="貼上網址"
-          placeholder="貼上網址或拖入檔案，按 Enter 開始"
+          placeholder={isTouch ? "貼上影片或頻道網址" : "貼上網址或拖入檔案，按 Enter 開始"}
+          inputMode="url"
+          enterKeyHint="go"
+          autoCapitalize="none"
+          autoComplete="off"
           onChange={(e) => setText(e.target.value)}
           onPaste={onPaste}
         />
@@ -192,7 +200,11 @@ export default function QuickAdd() {
         <button type="submit" disabled={!text.trim()}>
           開始
         </button>
-        <button type="button" className="secondary" onClick={() => fileRef.current?.click()}>
+        <button
+          type="button"
+          className="secondary quick-file"
+          onClick={() => fileRef.current?.click()}
+        >
           選檔案
         </button>
         <button

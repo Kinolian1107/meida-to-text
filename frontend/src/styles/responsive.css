@@ -1,0 +1,473 @@
+/*
+ * Tablets and phones. Loaded last so it can override every other stylesheet.
+ *   max-width: 900px   one column at a time, sidebar becomes a drawer
+ *   max-width: 600px   phone held upright
+ *   hover: none / pointer: coarse
+ *                      fingers instead of a mouse, whatever the width
+ */
+
+@media (max-width: 900px) {
+  body {
+    /* 100vh includes the part hidden behind a phone's address bar. */
+    min-height: 100dvh;
+  }
+
+  .topbar {
+    gap: 0.5rem 0.75rem;
+    padding: 0.5rem 1rem;
+  }
+
+  .brand,
+  .active-count,
+  .reader-back {
+    line-height: 2.75rem;
+  }
+
+  .drawer-toggle {
+    display: inline-flex;
+  }
+
+  .reading .drawer-toggle {
+    display: none;
+  }
+
+  .reader-back {
+    display: block;
+    flex: none;
+    padding-right: 0.5rem;
+    font-weight: 600;
+  }
+
+  /* Leave the screen to the text; results of earlier submits still show. */
+  .reading .quick-add form,
+  .reading .quick-options {
+    display: none;
+  }
+
+  /* Category and file picker wait behind 選項. */
+  .quick-add form {
+    flex-wrap: wrap;
+  }
+
+  .quick-add form > input {
+    flex-basis: 8rem;
+  }
+
+  .quick-add form > select,
+  .quick-file {
+    order: 1;
+    flex: 1 1 40%;
+    min-width: 0;
+  }
+
+  .quick-add form:not(.expanded) > select,
+  .quick-add form:not(.expanded) > .quick-file {
+    display: none;
+  }
+
+  .quick-options {
+    max-height: calc(100dvh - 11rem);
+    overflow-y: auto;
+  }
+
+  .columns,
+  .library {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 30;
+    display: none;
+    width: min(19rem, 85vw);
+    background: var(--bg-2);
+    overscroll-behavior: contain;
+  }
+
+  .drawer-open .sidebar {
+    display: block;
+  }
+
+  .drawer-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 25;
+    background: rgba(6, 9, 12, 0.6);
+  }
+
+  .video-list {
+    border-right: none;
+  }
+
+  .library:not(.has-video) .reader,
+  .library.has-video .video-list {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .topbar {
+    flex-wrap: wrap;
+  }
+
+  .brand {
+    flex: 1;
+  }
+
+  .quick-add {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .reading .quick-add:not(:has(.quick-status)) {
+    display: none;
+  }
+
+  .page {
+    padding: 1rem 1rem 2.5rem;
+  }
+
+  .reader {
+    padding: 1rem 1rem 3rem;
+  }
+
+  .reader-head h1 {
+    font-size: 1.3rem;
+  }
+
+  /* One swipeable line instead of several rows above the summary. */
+  .reader-head .tag-chips:not(:has(.tag-chip-form)) {
+    flex-wrap: nowrap;
+    margin-inline: -1rem;
+    padding-inline: 1rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tag-chips > * {
+    flex: none;
+  }
+
+  .tag-chip-form {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .tag-chip-form input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* Span the button row, so the menu cannot run off either edge. */
+  .reader-actions {
+    position: relative;
+  }
+
+  .reader-actions .menu {
+    position: static;
+  }
+
+  .menu-items {
+    right: 0;
+  }
+
+  .markdown-body {
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+  }
+
+  .markdown-body img,
+  .frame-thumb {
+    max-width: 100%;
+  }
+
+  .markdown-body table {
+    display: block;
+    overflow-x: auto;
+    overflow-wrap: normal;
+  }
+
+  .panel,
+  .list.panel {
+    padding-inline: 0.85rem;
+  }
+
+  .row > label {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  .row > input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* Actions drop below the text once the text would get squeezed. */
+  .page .list li {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 1rem;
+  }
+
+  .page .list .item-info {
+    flex: 1 1 13rem;
+    overflow-wrap: anywhere;
+  }
+
+  .modal-overlay {
+    padding: 0.75rem;
+  }
+
+  .modal {
+    max-height: 88dvh;
+  }
+
+  /* Picture from edge to edge. */
+  .reader .vp:not(.fullscreen) {
+    top: -1rem;
+    width: auto;
+    margin-inline: -1rem;
+    border-inline: none;
+  }
+
+  .vp-video {
+    max-height: 40dvh;
+  }
+}
+
+/* A phone on its side has no height to spare for a pinned player. */
+@media (max-height: 500px) {
+  .reader .vp:not(.fullscreen) {
+    position: relative;
+    top: auto;
+  }
+
+  .vp-video {
+    max-height: 65dvh;
+  }
+
+  .list-head h1 {
+    display: none;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* iOS zooms the whole page into any field with smaller text. */
+  input,
+  select,
+  textarea,
+  label.keyword-line input {
+    font-size: 16px;
+  }
+
+  button,
+  select,
+  a.secondary,
+  input:not([type="checkbox"], [type="range"]),
+  .menu-items a,
+  .menu-items button,
+  .reader-tabs > *,
+  .side-link,
+  .page .list a {
+    min-height: 2.75rem;
+  }
+
+  .drawer-toggle,
+  .side-mark {
+    min-width: 2.75rem;
+  }
+
+  .side-link,
+  .page .list a,
+  .menu-items a,
+  .menu-items button {
+    display: flex;
+    align-items: center;
+  }
+
+  .menu-items a,
+  .menu-items button {
+    justify-content: flex-start;
+  }
+
+  .reader-tabs > * {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .reader-meta a {
+    padding-block: 0.65rem;
+  }
+
+  .reader-meta {
+    row-gap: 0;
+  }
+
+  button.plain-link,
+  button.danger-link {
+    padding-inline: 0.5rem;
+  }
+
+  .reader-section > summary {
+    padding-block: 0.6rem;
+  }
+
+  input[type="checkbox"] {
+    flex: none;
+    width: 1.35rem;
+    height: 1.35rem;
+  }
+
+  .inline-check {
+    min-height: 2.75rem;
+  }
+
+  /* Chips stay compact, but their buttons get a finger-sized area. */
+  .tag-chip {
+    min-height: 2.25rem;
+    padding-block: 0;
+    font-size: 0.85rem;
+  }
+
+  button.tag-chip,
+  .tag-chip-add,
+  .tag-filter-more {
+    min-height: 2.25rem;
+    padding-inline: 0.8rem;
+  }
+
+  .tag-chip-remove {
+    min-height: 2.25rem;
+    margin-right: -0.55rem;
+    padding: 0 0.7rem;
+    font-size: 1.1rem;
+  }
+
+  .seg-meta button {
+    min-height: 2.5rem;
+  }
+
+  .vp-hints {
+    display: none;
+  }
+
+  /* Player: the bar sits below the picture. See VideoPlayer.tsx. */
+  .vp-dock {
+    position: static;
+    height: auto;
+  }
+
+  .vp-controls {
+    flex-wrap: wrap;
+    gap: 0.1rem 0.25rem;
+    padding: 0.25rem 0.5rem;
+    background: var(--bg-2);
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+
+  .vp-icon {
+    width: 2.6rem;
+    height: 2.75rem;
+  }
+
+  .vp-icon svg {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  .vp-skip {
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .vp-time {
+    margin-right: auto;
+    padding-inline: 0.25rem;
+  }
+
+  .vp-rate {
+    appearance: none;
+    width: 3.2rem;
+    padding: 0;
+    font-size: 16px;
+    text-align: center;
+    text-align-last: center;
+  }
+
+  .vp-seek {
+    order: -1;
+    flex: 1 1 100%;
+    height: 6px;
+    margin: 0.7rem 0.4rem;
+  }
+
+  .vp-seek::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+  }
+
+  .vp-seek::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+  }
+
+  /* Phones set the volume with their own buttons. */
+  .vp-volume {
+    display: none;
+  }
+
+  .vp:not(.fullscreen) .vp-stage .vp-subtitles {
+    bottom: 1.5%;
+  }
+
+  .vp.filled {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    height: 100dvh;
+  }
+
+  .vp.fullscreen .vp-video {
+    height: 100dvh;
+  }
+
+  .vp.fullscreen .vp-dock {
+    position: absolute;
+  }
+
+  .vp.fullscreen .vp-controls {
+    padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+    background: rgba(10, 14, 18, 0.6);
+  }
+
+  .vp.fullscreen:not(.bar-open) .vp-dock {
+    display: none;
+  }
+
+  .vp.fullscreen .vp-subtitles {
+    bottom: 1.5%;
+    font-size: calc(1.2rem * var(--vp-sub-scale, 1));
+  }
+
+  .vp.fullscreen.bar-open .vp-stage .vp-subtitles {
+    bottom: 6rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .vp-time {
+    font-size: 0.7rem;
+  }
+
+  .vp-icon {
+    width: 2.3rem;
+  }
+}

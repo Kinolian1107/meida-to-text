@@ -31,6 +31,10 @@
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
 }
 
+.vp-stage {
+  position: relative;
+}
+
 .vp-video {
   display: block;
   width: 100%;
@@ -101,7 +105,7 @@
   cursor: pointer;
 }
 
-.vp-icon:hover {
+.vp-icon:hover:not(:disabled) {
   background: transparent;
   color: var(--accent);
 }

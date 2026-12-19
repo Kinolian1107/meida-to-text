@@ -3,18 +3,27 @@ import { Link, Outlet, useLocation } from "react-router-dom";
 import { LibraryProvider, useLibrary } from "./LibraryContext";
 import QuickAdd from "./QuickAdd";
 import Sidebar from "./Sidebar";
-import { viewHref } from "./view";
+import { useView, viewHref } from "./view";
 
 function Shell() {
   const { nav } = useLibrary();
+  const view = useView();
   const location = useLocation();
+  const isReading = location.pathname === "/" && view.videoId !== null;
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  useEffect(() => setDrawerOpen(false), [location]);
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [location]);
 
   return (
-    <div className="app">
+    <div className={`app${isReading ? " reading" : ""}`}>
       <header className="topbar">
+        {isReading && (
+          <Link to={viewHref({ ...view, videoId: null })} className="reader-back">
+            ‹ 清單
+          </Link>
+        )}
         <button
           type="button"
           className="secondary drawer-toggle"
