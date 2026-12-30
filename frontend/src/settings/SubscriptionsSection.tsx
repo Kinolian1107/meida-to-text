@@ -9,7 +9,7 @@ import { viewHref } from "../layout/view";
 const AUTO_LABEL = "每支自動分類";
 
 export default function SubscriptionsSection() {
-  const { version, refresh, notify, notifyError } = useLibrary();
+  const { controls, version, refresh, notify, notifyError } = useLibrary();
   const [items, setItems] = useState<Subscription[] | null>(null);
   const [url, setUrl] = useState("");
   const [category, setCategory] = useState("");
@@ -66,6 +66,9 @@ export default function SubscriptionsSection() {
       <p className="muted">
         每 15 分鐘檢查一次，跳過 Shorts，直播等轉檔完成後才處理。看影片時也能直接按「訂閱頻道」。
       </p>
+      {controls && !controls.schedule_enabled && (
+        <p className="error">訂閱排程目前是關的，不會自動檢查。可在畫面上方的控制器打開。</p>
+      )}
       {error && <p className="error">{error}</p>}
       <ul className="list panel">
         {items?.map((sub) => (

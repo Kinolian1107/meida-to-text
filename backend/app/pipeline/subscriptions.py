@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from app.config import Settings
 from app.db.category_store import CategoryStore
+from app.db.control_store import ControlStore
 from app.db.sqlite_store import SQLiteStore
 from app.db.subscription_store import SubscriptionStore
 from app.pipeline.source_identity import LookupQuery, collect_matches
@@ -62,6 +63,7 @@ class SubscriptionPoller:
         self.settings = settings
         self.store = store
         self.subs = sub_store
+        self.controls = ControlStore(store)
         self.worker = worker
         self.fetch_entries = fetch_entries
         self.probe = probe
@@ -80,25 +82,30 @@ class SubscriptionPoller:
         await asyncio.gather(*tasks, return_exceptions=True)
         self._task = None
 
-    def trigger(self) -> None:
+    def trigger(self, *, is_scheduled: bool = False) -> None:
         """Start a check in the background (used by the API); repeated calls coalesce."""
         if self._manual:
             return
-        task = asyncio.create_task(self.check_all(), name="subscription-check")
+        task = asyncio.create_task(
+            self.check_all(is_scheduled=is_scheduled), name="subscription-check"
+        )
         self._manual.add(task)
         task.add_done_callback(self._manual.discard)
 
     async def _loop(self) -> None:
         while True:
             try:
-                await self.check_all()
+                await self.check_all(is_scheduled=True)
             except Exception:
                 logger.exception("Subscription check failed")
             await asyncio.sleep(self.settings.subscription_poll_minutes * 60)
 
-    async def check_all(self) -> None:
+    async def check_all(self, *, is_scheduled: bool = False) -> None:
+        """Check every channel. Scheduled runs obey the switch; manual ones do not."""
         async with self._lock:
             for sub in self.subs.list():
+                if is_scheduled and not self.controls.schedule_enabled:
+                    return
                 if not sub["enabled"]:
                     continue
                 try:

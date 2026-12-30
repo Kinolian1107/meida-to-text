@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 BIN="${LLAMA_SERVER_BIN:-llama-server}"
 HOST="${LLAMA_SERVER_HOST:-127.0.0.1}"
-PORT="${LLAMA_SERVER_PORT:-8080}"
+PORT="${LLAMA_SERVER_PORT:-18380}"
 MODEL="${QWEN_VL_GGUF:-}"
 MMPROJ="${QWEN_VL_MMPROJ:-}"
 PID_FILE="${DATA_DIR:-$ROOT/data}/sqlite/llama-server.pid"

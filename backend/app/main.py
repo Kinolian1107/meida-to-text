@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api import (
     accounts,
     categories,
+    controls,
     cross_analysis,
     prompts,
     subscriptions,
@@ -19,6 +20,7 @@ from app.api import (
 )
 from app.config import get_settings
 from app.db.category_store import CategoryStore
+from app.db.control_store import ControlStore
 from app.db.lancedb_store import LanceDBStore
 from app.db.sqlite_store import SQLiteStore
 from app.db.subscription_store import SubscriptionStore
@@ -64,6 +66,7 @@ async def lifespan(app: FastAPI):
     )
     app.state.sub_store = sub_store
     app.state.category_store = CategoryStore(store)
+    app.state.control_store = ControlStore(store)
     app.state.poller = poller
     await worker.start()
     poller.start()
@@ -94,6 +97,7 @@ app.include_router(cross_analysis.router)
 app.include_router(tags.router)
 app.include_router(categories.router)
 app.include_router(subscriptions.router)
+app.include_router(controls.router)
 app.include_router(ws.router)
 
 

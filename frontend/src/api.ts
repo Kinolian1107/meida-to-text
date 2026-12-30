@@ -236,6 +236,23 @@ export type Subscription = {
   last_error: string | null;
 };
 
+export type Controls = {
+  schedule_enabled: boolean;
+  /** 0: the timer is disabled in .env. */
+  poll_minutes: number;
+  asr_enabled: boolean;
+  asr_running: boolean;
+  asr_waiting: number;
+  vision_enabled: boolean;
+  /** false: no model files configured, so frames are never described. */
+  vision_available: boolean;
+  vision_busy: boolean;
+  vision_loaded: boolean;
+};
+export type ControlsPatch = Partial<
+  Pick<Controls, "schedule_enabled" | "asr_enabled" | "vision_enabled">
+>;
+
 export const api = {
   health: () => req<{ status: string; ytdlp_version: string | null }>("/health"),
   navigation: (filter: { category?: string; uncategorized?: boolean }) => {
@@ -244,6 +261,9 @@ export const api = {
     if (filter.uncategorized) qs.set("uncategorized", "true");
     return req<Navigation>(`/api/navigation?${qs.toString()}`);
   },
+  controls: () => req<Controls>("/api/controls"),
+  updateControls: (patch: ControlsPatch) =>
+    req<Controls>("/api/controls", jsonBody("PATCH", patch)),
   listCategories: () => req<Category[]>("/api/categories"),
   createCategory: (name: string) => req<Category>("/api/categories", jsonBody("POST", { name })),
   renameCategory: (id: string, name: string) =>

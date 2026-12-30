@@ -30,10 +30,10 @@ class Settings(BaseSettings):
     )
     enable_diarization: bool = False
 
-    llama_server_url: str = "http://127.0.0.1:8080/v1"
+    llama_server_url: str = "http://127.0.0.1:18380/v1"
     llama_server_model: str = "qwen3-vl"
     llama_server_host: str = "127.0.0.1"
-    llama_server_port: int = 8080
+    llama_server_port: int = 18380
     qwen_vl_gguf: str = ""
     qwen_vl_mmproj: str = ""
     llama_server_bin: str = "llama-server"

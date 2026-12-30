@@ -108,12 +108,37 @@
 }
 
 @media (max-width: 600px) {
+  /* Menu, name, switches and count have to share one 360px row. */
   .topbar {
+    position: relative;
     flex-wrap: wrap;
+    column-gap: 0.5rem;
   }
 
   .brand {
     flex: 1;
+    font-size: 1.15rem;
+  }
+
+  .active-count,
+  .control-panel > button {
+    font-size: 0.85rem;
+  }
+
+  .control-panel > button {
+    padding-inline: 0.55rem;
+  }
+
+  /* Span the screen instead of hanging off the button. */
+  .control-panel {
+    position: static;
+  }
+
+  .control-items {
+    top: 3.5rem;
+    right: 1rem;
+    left: 1rem;
+    width: auto;
   }
 
   .quick-add {
@@ -318,7 +343,7 @@
     padding-block: 0.6rem;
   }
 
-  input[type="checkbox"] {
+  input[type="checkbox"]:not(.switch) {
     flex: none;
     width: 1.35rem;
     height: 1.35rem;

@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { api, messageOf, Navigation } from "../api";
+import { api, Controls, ControlsPatch, messageOf, Navigation } from "../api";
 import { categoryFilter, useView } from "./view";
 
 const BUSY_REFRESH_MS = 5_000;
@@ -18,6 +18,9 @@ type Notice = { text: string; isError: boolean };
 
 type Library = {
   nav: Navigation | null;
+  /** null until loaded, or when the backend cannot be reached. */
+  controls: Controls | null;
+  updateControls: (patch: ControlsPatch) => Promise<void>;
   /** Bumped whenever lists should be read again. */
   version: number;
   refresh: () => void;
@@ -36,6 +39,7 @@ export function useLibrary(): Library {
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const { category } = useView();
   const [nav, setNav] = useState<Navigation | null>(null);
+  const [controls, setControls] = useState<Controls | null>(null);
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -64,6 +68,34 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     };
   }, [category, version]);
 
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .controls()
+      .then((next) => {
+        if (!cancelled) setControls(next);
+      })
+      // An unreachable backend is already reported by the navigation request.
+      .catch(() => {
+        if (!cancelled) setControls(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [version]);
+
+  const updateControls = useCallback(
+    async (patch: ControlsPatch) => {
+      try {
+        setControls(await api.updateControls(patch));
+      } catch (e) {
+        notifyError(e);
+      }
+      refresh();
+    },
+    [notifyError, refresh],
+  );
+
   const isBusy = (nav?.active ?? 0) > 0;
   useEffect(() => {
     const timer = window.setInterval(
@@ -82,8 +114,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, [notice]);
 
   const value = useMemo(
-    () => ({ nav, version, refresh, notify, notifyError }),
-    [nav, version, refresh, notify, notifyError],
+    () => ({ nav, controls, updateControls, version, refresh, notify, notifyError }),
+    [nav, controls, updateControls, version, refresh, notify, notifyError],
   );
 
   return (

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
+import ControlPanel from "./ControlPanel";
 import { LibraryProvider, useLibrary } from "./LibraryContext";
 import QuickAdd from "./QuickAdd";
 import Sidebar from "./Sidebar";
@@ -37,6 +38,7 @@ function Shell() {
           media2text
         </Link>
         <QuickAdd />
+        <ControlPanel />
         <Link to={viewHref({ list: "active" })} className="active-count">
           處理中 {nav?.active ?? 0}
         </Link>
