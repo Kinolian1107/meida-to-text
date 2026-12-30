@@ -17,6 +17,34 @@ def _pid_file(settings: Settings) -> Path:
     return settings.data_dir / "sqlite" / "llama-server.pid"
 
 
+def _has_exited(pid: int) -> bool:
+    try:
+        # Our own child stays a zombie, which still looks alive, until it is reaped.
+        if os.waitpid(pid, os.WNOHANG)[0] == pid:
+            return True
+    except ChildProcessError:
+        pass  # started by an earlier backend process
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return True
+    return False
+
+
+def can_auto_start(settings: Settings) -> bool:
+    return bool(
+        settings.llama_auto_manage and settings.qwen_vl_gguf and settings.qwen_vl_mmproj
+    )
+
+
+async def unload_llama_server(settings: Settings) -> None:
+    """Free the GPU after the user switched frame analysis off."""
+    if not await llama_server_is_up(settings):
+        return
+    if not await stop_llama_server(settings):
+        logger.warning("Frame analysis is off, but llama-server is still running")
+
+
 async def stop_llama_server(settings: Settings) -> bool:
     """Stop managed llama-server if we own the pid file. Returns True if stopped/absent."""
     pid_path = _pid_file(settings)
@@ -25,9 +53,7 @@ async def stop_llama_server(settings: Settings) -> bool:
             pid = int(pid_path.read_text(encoding="utf-8").strip())
             os.kill(pid, signal.SIGTERM)
             for _ in range(30):
-                try:
-                    os.kill(pid, 0)
-                except OSError:
+                if _has_exited(pid):
                     break
                 await asyncio.sleep(0.2)
             else:

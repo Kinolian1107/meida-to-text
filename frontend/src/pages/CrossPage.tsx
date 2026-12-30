@@ -1,140 +1,160 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, CrossAnalysisItem, SummaryItem, VideoListItem } from "../api";
+import { api, CrossAnalysisItem, CrossPoint, messageOf, VideoListItem } from "../api";
+import CategorySelect from "../components/CategorySelect";
+import { formatDateTime } from "../format";
+import { viewHref } from "../layout/view";
 
-type ReadyItem = {
-  video: VideoListItem;
-  summary: SummaryItem;
-};
+const PAGE_SIZE = 100;
+
+async function loadSummarized(): Promise<VideoListItem[]> {
+  const first = await api.listVideos({ status: "ready", page_size: PAGE_SIZE });
+  const pages = Math.ceil(first.total / PAGE_SIZE);
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, pages - 1) }, (_, i) =>
+      api.listVideos({ status: "ready", page_size: PAGE_SIZE, page: i + 2 }),
+    ),
+  );
+  return [first, ...rest].flatMap((r) => r.items).filter((v) => v.summary_id);
+}
+
+function Points({ title, points }: { title: string; points: CrossPoint[] }) {
+  return (
+    <>
+      <h3>{title}</h3>
+      <ul>
+        {points.map((p, i) => (
+          <li key={i}>
+            {p.text}
+            {p.sources?.length > 0 && <span className="muted"> — {p.sources.join("、")}</span>}
+          </li>
+        ))}
+        {points.length === 0 && <li className="muted">沒有</li>}
+      </ul>
+    </>
+  );
+}
 
 export default function CrossPage() {
-  const [ready, setReady] = useState<ReadyItem[]>([]);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [videos, setVideos] = useState<VideoListItem[] | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [category, setCategory] = useState("");
+  const [query, setQuery] = useState("");
   const [prompt, setPrompt] = useState("找出共同重點與衝突");
   const [history, setHistory] = useState<CrossAnalysisItem[]>([]);
   const [current, setCurrent] = useState<CrossAnalysisItem | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function load() {
-    const { items: videos } = await api.listVideos({ status: "ready", page_size: 100 });
-    const items: ReadyItem[] = [];
-    for (const v of videos) {
-      const summaries = await api.summaries(v.id);
-      if (summaries[0]) items.push({ video: v, summary: summaries[0] });
-    }
-    setReady(items);
-    setHistory(await api.listCross());
-  }
-
   useEffect(() => {
-    load().catch((e) => setError(String(e)));
+    loadSummarized()
+      .then(setVideos)
+      .catch((e) => setError(messageOf(e)));
+    api
+      .listCross()
+      .then(setHistory)
+      .catch((e) => setError(messageOf(e)));
   }, []);
 
+  // Anything already ticked stays visible, whatever the filter says.
+  const shown = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return (videos ?? []).filter(
+      (v) =>
+        selected.includes(v.summary_id!) ||
+        ((!category || v.category === category) &&
+          `${v.filename} ${v.channel_name ?? ""}`.toLowerCase().includes(needle)),
+    );
+  }, [videos, selected, category, query]);
+
   function toggle(summaryId: string) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(summaryId)) next.delete(summaryId);
-      else next.add(summaryId);
-      return next;
-    });
+    setSelected((prev) =>
+      prev.includes(summaryId) ? prev.filter((s) => s !== summaryId) : [...prev, summaryId],
+    );
   }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (selected.size < 2) {
-      setError("請至少勾選 2 個已完成摘要的項目");
-      return;
-    }
     setBusy(true);
     setError(null);
     try {
-      const row = await api.createCross([...selected], prompt);
-      setCurrent(row);
+      setCurrent(await api.createCross(selected, prompt));
       setHistory(await api.listCross());
     } catch (err) {
-      setError(String(err));
+      setError(messageOf(err));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div>
-      <h1>跨檔案彙整</h1>
-      <p className="muted">勾選多個已產生摘要的項目，比較共同重點與衝突。</p>
+    <main className="page">
+      <h1>跨檔彙整</h1>
+      <p className="muted">勾選 2 支以上，比較共同重點與衝突。</p>
       {error && <p className="error">{error}</p>}
 
       <form className="panel" onSubmit={onSubmit}>
-        <ul className="list">
-          {ready.map(({ video, summary }) => (
-            <li key={summary.id}>
-              <label style={{ display: "flex", gap: "0.75rem", alignItems: "flex-start" }}>
+        <div className="row">
+          <input
+            type="search"
+            aria-label="搜尋標題或頻道"
+            placeholder="搜尋標題或頻道"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <CategorySelect value={category} emptyLabel="全部分類" onChange={setCategory} />
+        </div>
+        <ul className="list cross-list">
+          {shown.map((video) => (
+            <li key={video.id}>
+              <label className="inline-check">
                 <input
                   type="checkbox"
-                  checked={selected.has(summary.id)}
-                  onChange={() => toggle(summary.id)}
+                  checked={selected.includes(video.summary_id!)}
+                  onChange={() => toggle(video.summary_id!)}
                 />
-                <span>
-                  <strong>{video.filename}</strong>
-                  <div className="muted">{summary.content.slice(0, 120)}…</div>
-                  <Link to={`/summary/${video.id}`}>查看摘要</Link>
+                <span className="item-info">
+                  <span className="item-title">{video.filename}</span>
+                  <span className="muted item-excerpt">{video.excerpt}</span>
                 </span>
               </label>
+              <Link to={viewHref({ videoId: video.id })}>看摘要</Link>
             </li>
           ))}
-          {ready.length === 0 && <li className="muted">尚無已完成摘要的項目</li>}
+          {videos && shown.length === 0 && <li className="muted">沒有符合的項目</li>}
+          {!videos && !error && <li className="muted">讀取中…</li>}
         </ul>
         <label>
-          補充指令
+          想比較什麼
           <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} />
         </label>
-        <button type="submit" disabled={busy}>
-          {busy ? "分析中…" : "開始彙整"}
+        <button type="submit" disabled={busy || selected.length < 2}>
+          {busy ? "分析中…" : `開始彙整（已選 ${selected.length}）`}
         </button>
       </form>
 
       {current && (
         <div className="panel">
           <h2>結果</h2>
-          <h3>共同重點</h3>
-          <ul>
-            {current.result.common_points.map((p, i) => (
-              <li key={i}>
-                {p.text}
-                {p.sources?.length ? (
-                  <span className="muted"> — {p.sources.join("、")}</span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-          <h3>衝突與差異</h3>
-          <ul>
-            {current.result.conflicts.map((p, i) => (
-              <li key={i}>
-                {p.text}
-                {p.sources?.length ? (
-                  <span className="muted"> — {p.sources.join("、")}</span>
-                ) : null}
+          <Points title="共同重點" points={current.result.common_points} />
+          <Points title="衝突與差異" points={current.result.conflicts} />
+        </div>
+      )}
+
+      {history.length > 0 && (
+        <div className="panel">
+          <h2>歷史紀錄</h2>
+          <ul className="list">
+            {history.map((h) => (
+              <li key={h.id}>
+                <button type="button" className="plain-link" onClick={() => setCurrent(h)}>
+                  {formatDateTime(h.created_at)} · {h.source_summary_ids.length} 份摘要
+                </button>
               </li>
             ))}
           </ul>
         </div>
       )}
-
-      <div className="panel">
-        <h2>歷史紀錄</h2>
-        <ul className="list">
-          {history.map((h) => (
-            <li key={h.id}>
-              <button type="button" className="secondary" onClick={() => setCurrent(h)}>
-                {h.created_at} · {h.source_summary_ids.length} 份摘要
-              </button>
-            </li>
-          ))}
-          {history.length === 0 && <li className="muted">尚無紀錄</li>}
-        </ul>
-      </div>
-    </div>
+    </main>
   );
 }

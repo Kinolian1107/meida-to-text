@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
-import { api, PromptTemplate } from "../api";
+import { api, messageOf, PromptTemplate } from "../api";
 
-export default function PromptsPage() {
+export default function PromptsSection() {
   const [items, setItems] = useState<PromptTemplate[]>([]);
   const [id, setId] = useState("");
   const [name, setName] = useState("");
@@ -14,7 +14,7 @@ export default function PromptsPage() {
   }
 
   useEffect(() => {
-    load().catch((e) => setError(String(e)));
+    load().catch((e) => setError(messageOf(e)));
   }, []);
 
   function edit(t: PromptTemplate) {
@@ -32,7 +32,7 @@ export default function PromptsPage() {
       setMsg("已儲存");
       await load();
     } catch (err) {
-      setError(String(err));
+      setError(messageOf(err));
     }
   }
 
@@ -47,13 +47,13 @@ export default function PromptsPage() {
         setContent("");
       }
     } catch (err) {
-      setError(String(err));
+      setError(messageOf(err));
     }
   }
 
   return (
     <div>
-      <h1>Prompt 模板庫</h1>
+      <h2>Prompt 模板庫</h2>
       <p className="muted">管理摘要 Prompt；內建模板可覆蓋，自訂模板可刪除。</p>
       {error && <p className="error">{error}</p>}
       {msg && <p className="muted">{msg}</p>}

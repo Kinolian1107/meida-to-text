@@ -38,11 +38,11 @@ class GpuLock:
 gpu_lock = GpuLock()
 
 
-async def llama_server_is_up(settings: Settings) -> bool:
+async def llama_server_is_up(settings: Settings, *, timeout: float = 2.0) -> bool:
     """True only if OpenAI-compatible /models returns JSON (not a random HTML server)."""
     url = settings.llama_server_url.rstrip("/") + "/models"
     try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.get(url)
             if resp.status_code >= 400:
                 return False

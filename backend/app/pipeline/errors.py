@@ -8,6 +8,10 @@ class PipelineError(Exception):
         super().__init__(f"{code}: {message}")
 
 
+class AsrPausedError(Exception):
+    """The job needs speech recognition, which is switched off. Park it, not a failure."""
+
+
 class VideoUnavailableError(PipelineError):
     def __init__(self, message: str = "影片不存在或已下架") -> None:
         super().__init__("VIDEO_UNAVAILABLE", message)

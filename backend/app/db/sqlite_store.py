@@ -55,7 +55,11 @@ class SQLiteStore:
                     local_media_path TEXT,
                     error_code TEXT,
                     error_message TEXT,
-                    meta_json TEXT DEFAULT '{}'
+                    meta_json TEXT DEFAULT '{}',
+                    category TEXT,
+                    category_source TEXT,
+                    channel_id TEXT,
+                    channel_name TEXT
                 );
 
                 CREATE TABLE IF NOT EXISTS timeline_segments (
@@ -168,6 +172,12 @@ class SQLiteStore:
                 conn.execute(
                     "ALTER TABLE timeline_segments ADD COLUMN text_zh TEXT"
                 )
+            video_cols = {
+                r[1] for r in conn.execute("PRAGMA table_info(videos)").fetchall()
+            }
+            for col in ("category", "category_source", "channel_id", "channel_name"):
+                if col not in video_cols:
+                    conn.execute(f"ALTER TABLE videos ADD COLUMN {col} TEXT")
 
     def create_video(
         self,
@@ -180,6 +190,10 @@ class SQLiteStore:
         hotwords: str = "",
         caption_source: str = "none",
         meta: dict[str, Any] | None = None,
+        category: str | None = None,
+        category_source: str | None = None,
+        channel_id: str | None = None,
+        channel_name: str | None = None,
     ) -> str:
         video_id = str(uuid.uuid4())
         now = _utc_now()
@@ -189,8 +203,9 @@ class SQLiteStore:
                 INSERT INTO videos (
                     id, filename, media_type, source_type, source_url,
                     caption_source, upload_time, updated_at, status,
-                    topic, hotwords, meta_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+                    topic, hotwords, meta_json, category, category_source,
+                    channel_id, channel_name
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     video_id,
@@ -204,6 +219,10 @@ class SQLiteStore:
                     topic,
                     hotwords,
                     json.dumps(meta or {}, ensure_ascii=False),
+                    category,
+                    category_source,
+                    channel_id,
+                    channel_name,
                 ),
             )
             conn.execute(
@@ -231,6 +250,11 @@ class SQLiteStore:
         keyword: str | None = None,
         tag_ids: list[str] | None = None,
         video_ids: list[str] | None = None,
+        category: str | None = None,
+        uncategorized: bool = False,
+        channel: str | None = None,
+        active: bool = False,
+        since: str | None = None,
     ) -> list[dict[str, Any]]:
         """List videos with optional filters.
 
@@ -245,14 +269,27 @@ class SQLiteStore:
         if status:
             where.append("status = ?")
             params.append(status)
+        if category:
+            where.append("category = ?")
+            params.append(category)
+        if uncategorized:
+            where.append("COALESCE(category, '') = ''")
+        if channel:
+            where.append("COALESCE(channel_id, channel_name) = ?")
+            params.append(channel)
+        if active:
+            where.append("status NOT IN ('ready', 'failed')")
+        if since:
+            where.append("upload_time >= ?")
+            params.append(since)
         if keyword:
             like = f"%{keyword}%"
             where.append(
-                "(filename LIKE ? OR EXISTS ("
+                "(filename LIKE ? OR channel_name LIKE ? OR EXISTS ("
                 "SELECT 1 FROM summaries WHERE summaries.video_id = videos.id "
                 "AND summaries.content LIKE ?))"
             )
-            params.extend([like, like])
+            params.extend([like, like, like])
         if tag_ids:
             for tag_id in tag_ids:
                 where.append("id IN (SELECT video_id FROM video_tags WHERE tag_id = ?)")
@@ -275,6 +312,14 @@ class SQLiteStore:
             rows.sort(key=lambda r: order.get(r["id"], len(order)))
 
         return rows
+
+    def list_categories(self) -> list[str]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT category FROM videos "
+                "WHERE category IS NOT NULL AND category != '' ORDER BY category"
+            ).fetchall()
+        return [r["category"] for r in rows]
 
     def update_video(self, video_id: str, **fields: Any) -> None:
         if not fields:
@@ -408,6 +453,20 @@ class SQLiteStore:
                 (video_id,),
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def get_latest_summaries(self, video_ids: list[str]) -> dict[str, dict[str, Any]]:
+        if not video_ids:
+            return {}
+        marks = ",".join("?" for _ in video_ids)
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT * FROM summaries WHERE video_id IN ({marks})
+                ORDER BY created_at ASC
+                """,
+                video_ids,
+            ).fetchall()
+        return {r["video_id"]: dict(r) for r in rows}
 
     def log_llm_usage(
         self,

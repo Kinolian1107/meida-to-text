@@ -36,6 +36,7 @@ class YoutubeSubmitRequest(BaseModel):
     url: str
     topic: str = ""
     hotwords: str = ""
+    category: str | None = None
     account_id: str | None = None
 
 
@@ -43,12 +44,14 @@ class DirectUrlSubmitRequest(BaseModel):
     url: str
     topic: str = ""
     hotwords: str = ""
+    category: str | None = None
 
 
 class GoogleDriveSubmitRequest(BaseModel):
     url: str
     topic: str = ""
     hotwords: str = ""
+    category: str | None = None
     account_id: str | None = None
 
 
@@ -71,6 +74,15 @@ class VideoStatusResponse(BaseModel):
     caption_source: CaptionSource = "none"
     source_type: SourceType | str = "upload_video"
     filename: str = ""
+    source_url: str | None = None
+    upload_time: str | None = None
+    media_type: str = "video"
+    has_media: bool = False
+    category: str | None = None
+    channel_name: str | None = None
+    channel_key: str | None = None
+    subscription_id: str | None = None
+    tags: list["TagItem"] = Field(default_factory=list)
     can_retranscribe_locally: bool = False
     correction: CorrectionInfo | None = None
 
@@ -96,6 +108,13 @@ class VideoListItem(BaseModel):
     error_code: str | None = None
     source_url: str | None = None
     has_media: bool = False
+    stage_label: str = ""
+    category: str | None = None
+    channel_name: str | None = None
+    channel_key: str | None = None
+    subscription_id: str | None = None
+    summary_id: str | None = None
+    excerpt: str = ""
     tags: list[TagItem] = Field(default_factory=list)
 
 

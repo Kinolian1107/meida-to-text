@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SubtitleLang, TimelineSegment } from "../api";
+import { TOUCH_QUERY, useMediaQuery } from "../layout/useMediaQuery";
 
 /**
  * Player shell with its own controls.
@@ -14,12 +15,17 @@ import { SubtitleLang, TimelineSegment } from "../api";
  * The bar is shown purely by hovering the strip it lives in, handled in CSS.
  * No timers, so it never lingers after a pause and never pops up for a
  * keyboard seek — it is on screen exactly while the pointer asks for it.
+ *
+ * Touch screens cannot hover, so there the bar sits below the picture, always
+ * visible; in fullscreen a tap on the picture shows or hides it.
  */
 
 export type SubtitleMode = SubtitleLang | "off";
 
 /** ←/→ alone, with Shift, and with Ctrl/⌘. */
 const SEEK_STEPS = { plain: 1, shift: 5, ctrl: 30 } as const;
+/** Step of the on-screen buttons that stand in for the arrow keys on touch. */
+const TOUCH_SEEK_STEP = 10;
 const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
 type Cue = { start: number; end: number; zh: string; orig: string };
@@ -77,6 +83,19 @@ function cueLines(cue: Cue | null, mode: SubtitleMode): CueLine[] {
   return lines;
 }
 
+/** Best effort: only Android allows it, and only in real fullscreen. */
+async function lockLandscape(video: HTMLVideoElement | null) {
+  if (!video || video.videoWidth <= video.videoHeight) return;
+  const orientation = screen.orientation as ScreenOrientation & {
+    lock?: (orientation: string) => Promise<void>;
+  };
+  try {
+    await orientation?.lock?.("landscape");
+  } catch {
+    // Unsupported here; the viewer can still turn the phone.
+  }
+}
+
 function fmtClock(t: number): string {
   if (!Number.isFinite(t) || t < 0) return "0:00";
   const total = Math.floor(t);
@@ -130,7 +149,13 @@ export default function VideoPlayer({
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(1);
   const [rate, setRate] = useState(1);
-  const [fullscreen, setFullscreen] = useState(false);
+  const [nativeFullscreen, setNativeFullscreen] = useState(false);
+  // iPhone Safari has no element fullscreen; its video-only one would drop our
+  // subtitles, so there the player fills the page instead.
+  const [filled, setFilled] = useState(false);
+  const [barOpen, setBarOpen] = useState(true);
+  const isTouch = useMediaQuery(TOUCH_QUERY);
+  const fullscreen = nativeFullscreen || filled;
 
   const cues = useMemo(() => buildCues(segments), [segments]);
   const lines = cueLines(findCue(cues, currentTime), subtitleMode);
@@ -175,7 +200,7 @@ export default function VideoPlayer({
   }, [src]);
 
   useEffect(() => {
-    const onChange = () => setFullscreen(document.fullscreenElement === wrapRef.current);
+    const onChange = () => setNativeFullscreen(document.fullscreenElement === wrapRef.current);
     document.addEventListener("fullscreenchange", onChange);
     return () => document.removeEventListener("fullscreenchange", onChange);
   }, []);
@@ -189,11 +214,16 @@ export default function VideoPlayer({
 
   /** Hold the play toggle briefly so a double click only goes fullscreen. */
   function onVideoClick() {
+    if (isTouch && fullscreen) {
+      setBarOpen((open) => !open);
+      return;
+    }
     window.clearTimeout(clickTimer.current);
     clickTimer.current = window.setTimeout(togglePlay, 200);
   }
 
   function onVideoDoubleClick() {
+    if (isTouch) return;
     window.clearTimeout(clickTimer.current);
     void toggleFullscreen();
   }
@@ -209,10 +239,16 @@ export default function VideoPlayer({
   async function toggleFullscreen() {
     const wrap = wrapRef.current;
     if (!wrap) return;
-    if (document.fullscreenElement) {
+    setBarOpen(true);
+    if (filled) {
+      setFilled(false);
+    } else if (document.fullscreenElement) {
       await document.exitFullscreen();
+    } else if (typeof wrap.requestFullscreen !== "function") {
+      setFilled(true);
     } else {
       await wrap.requestFullscreen();
+      if (isTouch) await lockLandscape(videoRef.current);
       // Keep the keyboard shortcuts alive after the transition.
       wrap.focus();
     }
@@ -260,29 +296,33 @@ export default function VideoPlayer({
   return (
     <div
       ref={wrapRef}
-      className={`vp${fullscreen ? " fullscreen" : ""}`}
+      className={`vp${fullscreen ? " fullscreen" : ""}${filled ? " filled" : ""}${
+        barOpen ? " bar-open" : ""
+      }`}
       style={{ "--vp-sub-scale": subtitleScale } as React.CSSProperties}
       tabIndex={0}
       onKeyDown={onKeyDown}
     >
-      <video
-        ref={setVideoEl}
-        className="vp-video"
-        src={src}
-        onClick={onVideoClick}
-        onDoubleClick={onVideoDoubleClick}
-        playsInline
-      />
+      <div className="vp-stage">
+        <video
+          ref={setVideoEl}
+          className="vp-video"
+          src={src}
+          onClick={onVideoClick}
+          onDoubleClick={onVideoDoubleClick}
+          playsInline
+        />
 
-      {lines.length > 0 && (
-        <div className="vp-subtitles">
-          {lines.map((line, i) => (
-            <p key={i} className={`vp-sub-line${line.dim ? " dim" : ""}`}>
-              {line.text}
-            </p>
-          ))}
-        </div>
-      )}
+        {lines.length > 0 && (
+          <div className="vp-subtitles">
+            {lines.map((line, i) => (
+              <p key={i} className={`vp-sub-line${line.dim ? " dim" : ""}`}>
+                {line.text}
+              </p>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Hover strip: the bar is visible only while the pointer is in here. */}
       <div className="vp-dock">
@@ -296,6 +336,20 @@ export default function VideoPlayer({
           >
             <Icon path={playing ? ICONS.pause : ICONS.play} />
           </button>
+
+          {isTouch &&
+            [-TOUCH_SEEK_STEP, TOUCH_SEEK_STEP].map((step) => (
+              <button
+                key={step}
+                type="button"
+                className="vp-icon vp-skip"
+                onClick={() => seekBy(step)}
+                aria-label={`${step < 0 ? "倒退" : "快轉"} ${TOUCH_SEEK_STEP} 秒`}
+              >
+                {step < 0 ? "−" : "+"}
+                {TOUCH_SEEK_STEP}
+              </button>
+            ))}
 
           <span className="vp-time">
             {fmtClock(currentTime)} / {fmtClock(duration)}

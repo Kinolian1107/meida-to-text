@@ -1,5 +1,6 @@
-import { useEffect } from "react";
 import { ExistingMatch } from "../api";
+import { formatDateTime } from "../format";
+import Modal from "./Modal";
 
 const STATUS_LABELS: Record<string, string> = {
   pending: "排隊中",
@@ -19,137 +20,54 @@ const REASON_LABELS: Record<ExistingMatch["match_reason"], string> = {
   filename: "相同檔名",
 };
 
-export function formatAddedAt(iso: string | null): string | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleString("zh-TW", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
+function describe(match: ExistingMatch): string {
+  const sameFile = match.match_reason === "filename" && match.size_matched;
+  const added = formatDateTime(match.upload_time);
+  return [
+    sameFile ? "相同檔名與大小" : REASON_LABELS[match.match_reason],
+    added && `加入於 ${added}`,
+    STATUS_LABELS[match.status] ?? match.status,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
-export function hrefForExisting(match: ExistingMatch): string {
-  return match.status === "ready" ? `/timeline/${match.id}` : `/progress/${match.id}`;
-}
-
-export function newestMatch(matches: ExistingMatch[]): ExistingMatch | undefined {
-  return [...matches].sort((a, b) =>
-    (b.upload_time || "").localeCompare(a.upload_time || ""),
-  )[0];
-}
-
-function reasonText(match: ExistingMatch): string {
-  if (match.match_reason === "filename" && match.size_matched) {
-    return "相同檔名與大小";
-  }
-  return REASON_LABELS[match.match_reason];
-}
-
-type Props = {
-  matches: ExistingMatch[];
-  itemCount: number;
-  newCount: number;
-  blocking?: boolean;
-  busy?: boolean;
-  onJump: (match: ExistingMatch) => void;
-  onAddAgain: () => void;
-  onAddNewOnly: () => void;
-  onCancel: () => void;
-};
-
+/** Only lists what is already in the library; new items were queued already. */
 export default function DuplicateDialog({
   matches,
-  itemCount,
-  newCount,
-  blocking = false,
-  busy = false,
   onJump,
   onAddAgain,
-  onAddNewOnly,
   onCancel,
-}: Props) {
-  const batch = itemCount > 1;
-  const newest = newestMatch(matches);
-
-  useEffect(() => {
-    if (!blocking) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [blocking, onCancel]);
-
-  const body = (
-    <div
-      className={blocking ? "modal panel dup-dialog" : "dup-dialog dup-inline"}
-      role="dialog"
-      aria-modal={blocking}
-      aria-labelledby="dup-title"
-      onClick={blocking ? (e) => e.stopPropagation() : undefined}
-    >
-      <h2 id="dup-title">這個媒體似乎已經加入過</h2>
-      <p className="muted">
-        {batch
-          ? "部分檔案已在項目庫裡。要跳轉到既有項目，只加入還沒有的檔案，還是全部再加入一次？"
-          : "項目庫已有相同來源。要跳轉過去，還是真的再加入一次？"}
-      </p>
-      <ul className="dup-list">
-        {matches.map((m) => {
-          const added = formatAddedAt(m.upload_time);
-          return (
-            <li key={`${m.item_index}-${m.id}`}>
+}: {
+  matches: ExistingMatch[];
+  onJump: (match: ExistingMatch) => void;
+  onAddAgain: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <Modal label="已經在項目庫裡" onClose={onCancel}>
+      <h2>這些已經在項目庫裡</h2>
+      <ul className="list">
+        {matches.map((m) => (
+          <li key={`${m.item_index}-${m.id}`}>
+            <div className="item-info">
               <div className="item-title">{m.filename || "未命名"}</div>
-              <div className="muted">
-                {reasonText(m)}
-                {added ? ` · 加入於 ${added}` : ""}
-                {` · ${STATUS_LABELS[m.status] || m.status}`}
-                {m.status !== "ready" && m.status !== "failed" ? ` ${m.progress}%` : ""}
-              </div>
-              {(batch || matches.length > 1) && (
-                <button
-                  type="button"
-                  className="plain-link"
-                  disabled={busy}
-                  onClick={() => onJump(m)}
-                >
-                  跳轉到這筆
-                </button>
-              )}
-            </li>
-          );
-        })}
+              <div className="muted">{describe(m)}</div>
+            </div>
+            <button type="button" onClick={() => onJump(m)}>
+              打開
+            </button>
+          </li>
+        ))}
       </ul>
-      <div className="dup-actions">
-        {newest && (
-          <button type="button" disabled={busy} onClick={() => onJump(newest)}>
-            {matches.length > 1 ? "跳轉到最新一筆" : "跳轉過去"}
-          </button>
-        )}
-        {batch && newCount > 0 && (
-          <button type="button" className="secondary" disabled={busy} onClick={onAddNewOnly}>
-            略過已有、只加入新檔（{newCount}）
-          </button>
-        )}
-        <button type="button" className="secondary" disabled={busy} onClick={onAddAgain}>
-          {batch ? "全部再加入一次" : "再加入一次"}
+      <div className="row dialog-actions">
+        <button type="button" className="secondary" onClick={onCancel}>
+          不用加入
         </button>
-        <button type="button" className="secondary" disabled={busy} onClick={onCancel}>
-          {blocking ? "取消" : "稍後決定"}
+        <button type="button" className="secondary" onClick={onAddAgain}>
+          再處理一次
         </button>
       </div>
-    </div>
-  );
-
-  if (!blocking) return body;
-  return (
-    <div className="modal-overlay" onClick={onCancel} role="presentation">
-      {body}
-    </div>
+    </Modal>
   );
 }

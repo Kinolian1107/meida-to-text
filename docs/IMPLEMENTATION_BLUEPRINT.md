@@ -290,7 +290,7 @@ GPU 鎖：ASR 開始前 `acquire_gpu("whisperx")`；結束後 `del` 不適用（
 llama-server \
   -m "$MODELS_DIR/Qwen3VL-8B-Instruct-Q4_K_M.gguf" \
   --mmproj "$MODELS_DIR/mmproj-Qwen3VL-8B-Instruct-F16.gguf" \
-  --host 127.0.0.1 --port 8080 \
+  --host 127.0.0.1 --port 18380 \
   -c 8192 -ngl 99 --flash-attn on
 ```
 
@@ -478,7 +478,7 @@ ASR_HOTWORDS_FILE=/home/kino/git/asr-kino/.claude/skills/asr-local/config/hotwor
 ASR_CORRECTIONS_FILE=/home/kino/git/asr-kino/.claude/skills/asr-local/config/corrections.json
 
 # VL
-LLAMA_SERVER_URL=http://127.0.0.1:8080/v1
+LLAMA_SERVER_URL=http://127.0.0.1:18380/v1
 LLAMA_SERVER_MODEL=qwen3-vl
 QWEN_VL_GGUF=...
 QWEN_VL_MMPROJ=...

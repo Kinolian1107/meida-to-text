@@ -1,41 +1,50 @@
-import { Link, Navigate, Route, Routes } from "react-router-dom";
-import UploadPage from "./pages/UploadPage";
-import LibraryPage from "./pages/LibraryPage";
-import ProgressPage from "./pages/ProgressPage";
-import TimelinePage from "./pages/TimelinePage";
-import SummaryPage from "./pages/SummaryPage";
-import AccountsPage from "./pages/AccountsPage";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
+import AppShell from "./layout/AppShell";
+import VideoList from "./layout/VideoList";
+import { ReaderTab, useView, viewHref } from "./layout/view";
 import CrossPage from "./pages/CrossPage";
-import PromptsPage from "./pages/PromptsPage";
+import Reader from "./reader/Reader";
+import SettingsPage from "./settings/SettingsPage";
+
+function LibraryPage() {
+  const { videoId } = useView();
+  return (
+    <main className={`library${videoId ? " has-video" : ""}`}>
+      <VideoList />
+      <Reader />
+    </main>
+  );
+}
+
+// Links from before the three-column layout are in bookmarks and exported docs.
+function OldVideoLink({ tab }: { tab: ReaderTab }) {
+  const { id = null } = useParams();
+  return <Navigate to={viewHref({ videoId: id, tab })} replace />;
+}
+
+// Google's OAuth return still lands on /accounts?google=ok.
+function OldSettingsLink({ section }: { section: string }) {
+  const params = new URLSearchParams(useLocation().search);
+  params.set("s", section);
+  return <Navigate to={`/settings?${params}`} replace />;
+}
 
 export default function App() {
   return (
-    <div className="app">
-      <header className="topbar">
-        <Link to="/" className="brand">
-          media2text
-        </Link>
-        <nav>
-          <Link to="/">上傳</Link>
-          <Link to="/library">項目庫</Link>
-          <Link to="/cross">跨檔彙整</Link>
-          <Link to="/prompts">Prompt</Link>
-          <Link to="/accounts">帳號</Link>
-        </nav>
-      </header>
-      <main>
-        <Routes>
-          <Route path="/" element={<UploadPage />} />
-          <Route path="/library" element={<LibraryPage />} />
-          <Route path="/cross" element={<CrossPage />} />
-          <Route path="/prompts" element={<PromptsPage />} />
-          <Route path="/accounts" element={<AccountsPage />} />
-          <Route path="/progress/:id" element={<ProgressPage />} />
-          <Route path="/timeline/:id" element={<TimelinePage />} />
-          <Route path="/summary/:id" element={<SummaryPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </main>
-    </div>
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route path="/" element={<LibraryPage />} />
+        <Route path="/cross" element={<CrossPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+      </Route>
+      <Route path="/summary/:id" element={<OldVideoLink tab="summary" />} />
+      <Route path="/progress/:id" element={<OldVideoLink tab="summary" />} />
+      <Route path="/timeline/:id" element={<OldVideoLink tab="transcript" />} />
+      <Route path="/daily" element={<Navigate to={viewHref({ list: "today" })} replace />} />
+      <Route path="/subscriptions" element={<OldSettingsLink section="subscriptions" />} />
+      <Route path="/prompts" element={<OldSettingsLink section="prompts" />} />
+      <Route path="/accounts" element={<OldSettingsLink section="accounts" />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }

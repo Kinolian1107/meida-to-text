@@ -1,0 +1,151 @@
+.reader {
+  overflow-y: auto;
+  padding: 1.3rem clamp(1rem, 3vw, 2.5rem) 3rem;
+}
+
+.reader > * {
+  max-width: 50rem;
+  margin-inline: auto;
+}
+
+.reader-empty {
+  margin-top: 20vh;
+  text-align: center;
+}
+
+kbd {
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--input);
+  font: inherit;
+}
+
+.reader-head {
+  margin-bottom: 1.1rem;
+}
+
+.reader-head h1 {
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.reader-meta,
+.reader-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+}
+
+.reader-actions {
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+}
+
+.reader-offer {
+  margin: 0.5rem 0 0;
+}
+
+.reader-tabs {
+  display: flex;
+  gap: 1.4rem;
+  margin-bottom: 1.2rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.reader-tabs > * {
+  padding: 0.5rem 0;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.reader-tabs > *:hover:not(:disabled) {
+  background: none;
+  border-color: transparent;
+  color: var(--ink);
+}
+
+.reader-tabs > [aria-selected="true"],
+.reader-tabs > [aria-current] {
+  border-bottom-color: var(--accent) !important;
+  color: var(--ink);
+}
+
+.reader-section {
+  margin-top: 1.5rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+
+.reader-section > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.reader-section > *:not(summary) {
+  margin-top: 0.8rem;
+}
+
+.seg-edit {
+  margin-left: auto;
+  font-size: 0.8rem;
+}
+
+/* Dropdown menu */
+.menu {
+  position: relative;
+}
+
+.menu-items {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 0.3rem);
+  left: 0;
+  min-width: 13rem;
+  padding: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.menu-items a,
+.menu-items button {
+  display: block;
+  width: 100%;
+  padding: 0.45rem 0.65rem;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font-weight: 400;
+  text-align: left;
+}
+
+.menu-items a:hover,
+.menu-items button:hover:not(:disabled) {
+  background: var(--panel-hover);
+  color: var(--ink);
+}
+
+.menu-items .danger-item {
+  color: var(--danger);
+}
+
+.menu-items hr {
+  margin: 0.35rem 0;
+  border: none;
+  border-top: 1px solid var(--line);
+}
+
+/* Stay in view while jumping around the transcript below. */
+.reader .vp:not(.fullscreen) {
+  position: sticky;
+  /* Cancels the column's padding, so no text shows above the picture. */
+  top: -1.3rem;
+  z-index: 5;
+}

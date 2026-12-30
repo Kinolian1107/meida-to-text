@@ -2,11 +2,32 @@ const BASE = "";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, init);
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(text || res.statusText);
-  }
+  if (!res.ok) throw new Error(errorText(await res.text()) || res.statusText);
   return res.json() as Promise<T>;
+}
+
+// FastAPI wraps errors as {"detail": "..."}, or a list of issues for a 422.
+function errorText(body: string): string {
+  try {
+    const { detail } = JSON.parse(body);
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) return detail.map((d) => d.msg).join("；");
+    return detail?.message ?? body;
+  } catch {
+    return body;
+  }
+}
+
+export function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function jsonBody(method: string, body: unknown): RequestInit {
+  return {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  };
 }
 
 export type CorrectionInfo = {
@@ -26,6 +47,15 @@ export type VideoStatus = {
   caption_source: string;
   source_type: string;
   filename: string;
+  source_url: string | null;
+  upload_time: string | null;
+  media_type: string;
+  has_media: boolean;
+  category: string | null;
+  channel_name: string | null;
+  channel_key: string | null;
+  subscription_id: string | null;
+  tags: TagItem[];
   can_retranscribe_locally: boolean;
   correction?: CorrectionInfo | null;
 };
@@ -54,7 +84,41 @@ export type VideoListItem = {
   error_code: string | null;
   source_url: string | null;
   has_media: boolean;
+  stage_label: string;
+  category: string | null;
+  channel_name: string | null;
+  channel_key: string | null;
+  subscription_id: string | null;
+  summary_id: string | null;
+  excerpt: string;
   tags: TagItem[];
+};
+
+export type Category = { id: string; name: string };
+
+export type ChannelNav = {
+  key: string;
+  name: string;
+  count: number;
+  subscription_id: string | null;
+  sample_video_id: string | null;
+};
+
+export type Navigation = {
+  total: number;
+  today: number;
+  failed: number;
+  active: number;
+  uncategorized: number;
+  categories: (Category & { count: number })[];
+  channels: ChannelNav[];
+};
+
+export type SubmitOptions = {
+  topic: string;
+  hotwords: string;
+  category: string | null;
+  account_id?: string | null;
 };
 
 export type VideoListResponse = {
@@ -69,6 +133,11 @@ export type VideoListParams = {
   q?: string;
   search_mode?: "keyword" | "semantic";
   tagIds?: string[];
+  category?: string;
+  uncategorized?: boolean;
+  channel?: string;
+  active?: boolean;
+  today?: boolean;
   page?: number;
   page_size?: number;
 };
@@ -120,16 +189,6 @@ export type PromptTemplate = {
   builtin?: boolean;
 };
 
-export type YoutubeProbe = {
-  title: string | null;
-  duration_sec: number | null;
-  caption_source: string;
-  caption_lang: string | null;
-  message: string;
-  available_manual: string[];
-  available_auto: string[];
-};
-
 export type AccountItem = {
   id: string;
   account_type: string;
@@ -167,22 +226,87 @@ export type CrossAnalysisItem = {
   created_at: string;
 };
 
-export type RelatedItem = {
-  summary_id: string;
-  video_id: string;
-  filename: string;
-  score: number;
-  snippet: string;
+export type Subscription = {
+  id: string;
+  channel_id: string;
+  title: string;
+  category: string;
+  enabled: boolean;
+  last_checked_at: string | null;
+  last_error: string | null;
 };
+
+export type Controls = {
+  schedule_enabled: boolean;
+  /** 0: the timer is disabled in .env. */
+  poll_minutes: number;
+  asr_enabled: boolean;
+  asr_running: boolean;
+  asr_waiting: number;
+  vision_enabled: boolean;
+  /** false: no model files configured, so frames are never described. */
+  vision_available: boolean;
+  vision_busy: boolean;
+  vision_loaded: boolean;
+};
+export type ControlsPatch = Partial<
+  Pick<Controls, "schedule_enabled" | "asr_enabled" | "vision_enabled">
+>;
 
 export const api = {
   health: () => req<{ status: string; ytdlp_version: string | null }>("/health"),
+  navigation: (filter: { category?: string; uncategorized?: boolean }) => {
+    const qs = new URLSearchParams();
+    if (filter.category) qs.set("category", filter.category);
+    if (filter.uncategorized) qs.set("uncategorized", "true");
+    return req<Navigation>(`/api/navigation?${qs.toString()}`);
+  },
+  controls: () => req<Controls>("/api/controls"),
+  updateControls: (patch: ControlsPatch) =>
+    req<Controls>("/api/controls", jsonBody("PATCH", patch)),
+  listCategories: () => req<Category[]>("/api/categories"),
+  createCategory: (name: string) => req<Category>("/api/categories", jsonBody("POST", { name })),
+  renameCategory: (id: string, name: string) =>
+    req<Category>(`/api/categories/${id}`, jsonBody("PATCH", { name })),
+  orderCategories: (ids: string[]) =>
+    req<Category[]>("/api/categories/order", jsonBody("PUT", { ids })),
+  deleteCategory: (id: string) =>
+    req<{ ok: boolean }>(`/api/categories/${id}`, { method: "DELETE" }),
+  setVideoCategory: (videoId: string, category: string | null, applyToChannel = false) =>
+    req<{ category: string | null; updated: number }>(
+      `/api/videos/${videoId}/category`,
+      jsonBody("PATCH", { category, apply_to_channel: applyToChannel }),
+    ),
+  subscribeFromVideo: (videoId: string) =>
+    req<Subscription>(`/api/videos/${videoId}/subscribe`, { method: "POST" }),
+  listSubscriptions: () => req<Subscription[]>("/api/subscriptions"),
+  createSubscription: (url: string, category: string, backfill: boolean) =>
+    req<Subscription>("/api/subscriptions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, category, backfill }),
+    }),
+  updateSubscription: (id: string, patch: { category?: string; enabled?: boolean }) =>
+    req<Subscription>(`/api/subscriptions/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }),
+  deleteSubscription: (id: string) =>
+    req<{ ok: boolean }>(`/api/subscriptions/${id}`, { method: "DELETE" }),
+  checkSubscriptions: () =>
+    req<{ ok: boolean }>("/api/subscriptions/check-now", { method: "POST" }),
   listVideos: (params: VideoListParams = {}) => {
     const qs = new URLSearchParams();
     if (params.status) qs.set("status", params.status);
     if (params.q) qs.set("q", params.q);
     if (params.search_mode) qs.set("search_mode", params.search_mode);
     if (params.tagIds?.length) qs.set("tags", params.tagIds.join(","));
+    if (params.category) qs.set("category", params.category);
+    if (params.uncategorized) qs.set("uncategorized", "true");
+    if (params.channel) qs.set("channel", params.channel);
+    if (params.active) qs.set("active", "true");
+    if (params.today) qs.set("today", "true");
     if (params.page) qs.set("page", String(params.page));
     if (params.page_size) qs.set("page_size", String(params.page_size));
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
@@ -251,45 +375,25 @@ export const api = {
     }),
   deletePrompt: (id: string) =>
     req<{ ok: boolean }>(`/api/prompts/summary/${id}`, { method: "DELETE" }),
-  probeYoutube: (url: string) =>
-    req<YoutubeProbe>(`/api/youtube/probe?url=${encodeURIComponent(url)}`),
   lookupExisting: (items: ExistingLookupItem[]) =>
     req<{ matches: ExistingMatch[] }>("/api/videos/lookup-existing", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ items }),
     }),
-  fromYoutube: (url: string, topic: string, hotwords: string, account_id?: string) =>
-    req<{ id: string }>(`/api/videos/from-youtube`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, topic, hotwords, account_id: account_id || null }),
-    }),
-  fromUrl: (url: string, topic: string, hotwords: string) =>
-    req<{ id: string }>(`/api/videos/from-url`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, topic, hotwords }),
-    }),
-  fromDrive: (url: string, topic: string, hotwords: string, account_id?: string) =>
-    req<{ id: string }>(`/api/videos/from-google-drive`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, topic, hotwords, account_id: account_id || null }),
-    }),
-  upload: async (file: File, topic: string, hotwords: string) => {
+  fromYoutube: (url: string, options: SubmitOptions) =>
+    req<{ id: string }>("/api/videos/from-youtube", jsonBody("POST", { url, ...options })),
+  fromUrl: (url: string, options: SubmitOptions) =>
+    req<{ id: string }>("/api/videos/from-url", jsonBody("POST", { url, ...options })),
+  fromDrive: (url: string, options: SubmitOptions) =>
+    req<{ id: string }>("/api/videos/from-google-drive", jsonBody("POST", { url, ...options })),
+  upload: (file: File, options: SubmitOptions) => {
     const fd = new FormData();
     fd.append("file", file);
-    fd.append("topic", topic);
-    fd.append("hotwords", hotwords);
+    fd.append("topic", options.topic);
+    fd.append("hotwords", options.hotwords);
+    fd.append("category", options.category ?? "");
     return req<{ id: string }>("/api/videos/upload", { method: "POST", body: fd });
-  },
-  uploadBatch: async (files: File[], topic: string, hotwords: string) => {
-    const fd = new FormData();
-    for (const f of files) fd.append("files", f);
-    fd.append("topic", topic);
-    fd.append("hotwords", hotwords);
-    return req<{ ids: string[] }>("/api/videos/upload-batch", { method: "POST", body: fd });
   },
   frameUrl: (videoId: string, framePath: string) => {
     const name = framePath.split("/").pop() || framePath;
@@ -320,8 +424,6 @@ export const api = {
       body: JSON.stringify({ summary_ids, user_prompt }),
     }),
   getCross: (id: string) => req<CrossAnalysisItem>(`/api/cross-analysis/${id}`),
-  related: (summaryId: string) =>
-    req<RelatedItem[]>(`/api/cross-analysis/related/${summaryId}`),
   progressWsUrl: (videoId: string) => {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     return `${proto}://${location.host}/ws/videos/${videoId}/progress`;

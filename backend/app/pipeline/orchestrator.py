@@ -7,17 +7,18 @@ from pathlib import Path
 from typing import Any
 
 from app.config import Settings
+from app.db.control_store import WAITING_ASR_STAGE, ControlStore
 from app.db.lancedb_store import LanceDBStore
 from app.db.sqlite_store import SQLiteStore
 from app.events import progress_hub
 from app.models.schemas import STAGE_LABELS
 from app.pipeline.asr import load_transcript, run_whisperx
 from app.pipeline.cloud_llm import CloudLLMClient
-from app.pipeline.errors import PipelineError, VlFailedError
+from app.pipeline.errors import AsrPausedError, PipelineError, VlFailedError
 from app.pipeline.extract import run_extract
 from app.pipeline.frames_vl import describe_frames, load_frame_descriptions
 from app.pipeline.gpu_lock import llama_server_is_up
-from app.pipeline.llama_manager import ensure_llama_server_running
+from app.pipeline.llama_manager import ensure_llama_server_running, unload_llama_server
 from app.pipeline.merge import run_merge
 from app.pipeline.source_normalize import (
     copy_hotwords_override,
@@ -44,6 +45,7 @@ class PipelineOrchestrator:
         self.settings = settings
         self.store = store
         self.lance = lance
+        self.controls = ControlStore(store)
         self.llm = CloudLLMClient(settings, store)
 
     def _set_stage(
@@ -84,6 +86,8 @@ class PipelineOrchestrator:
         work_dir = video_work_dir(self.settings, video_id)
         try:
             await self._run_inner(video_id, video, work_dir)
+        except AsrPausedError:
+            self._park_for_asr(video_id)
         except PipelineError as exc:
             logger.exception("Pipeline failed for %s", video_id)
             self.store.update_job(
@@ -128,6 +132,25 @@ class PipelineOrchestrator:
                 },
             )
 
+    def _require_asr(self) -> None:
+        if not self.controls.asr_enabled:
+            raise AsrPausedError
+
+    def _park_for_asr(self, video_id: str) -> None:
+        """Hold the job until the switch is turned on (see api/controls.py)."""
+        parked = {"status": "pending", "stage_label": WAITING_ASR_STAGE, "progress": 15}
+        self.store.update_job(video_id, **parked)
+        self._publish(video_id, **parked, error_code=None, error_message=None)
+        logger.info("Speech recognition is off; %s parked", video_id)
+
+    def _publish(self, video_id: str, **payload: Any) -> None:
+        body = {"id": video_id, **payload}
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(progress_hub.publish(video_id, body))
+        except RuntimeError:
+            pass
+
     async def _run_inner(
         self, video_id: str, video: dict[str, Any], work_dir: Path
     ) -> None:
@@ -162,6 +185,9 @@ class PipelineOrchestrator:
             media_type=media_type,
             meta=meta,
         )
+
+        if load_transcript(work_dir) is None:
+            self._require_asr()
 
         # --- extracting ---
         audio_path = work_dir / "audio.wav"
@@ -198,6 +224,7 @@ class PipelineOrchestrator:
             caption_source = "none"
 
         if transcript is None:
+            self._require_asr()  # may have been switched off during extraction
             self._set_stage(video_id, "transcribing", 40)
             hw = copy_hotwords_override(
                 self.settings, video_id, video.get("hotwords") or ""
@@ -219,6 +246,11 @@ class PipelineOrchestrator:
         if rebuild_from == "merge" and existing_frames:
             self._set_stage(video_id, "describing", 65)
             frames = existing_frames
+        elif not self.controls.vision_enabled:
+            # Nothing is written, so 重建時間軸 can still describe the frames later.
+            self._set_stage(video_id, "describing", 65)
+            logger.info("Frame analysis is off; %s continues without it", video_id)
+            frames = existing_frames
         elif media_type == "video" and extract_info.get("frames_index"):
             self._set_stage(video_id, "describing", 60)
             up = await llama_server_is_up(self.settings)
@@ -234,6 +266,8 @@ class PipelineOrchestrator:
                 except VlFailedError as exc:
                     logger.warning("VL failed, continuing without frames: %s", exc)
                     frames = []
+                if not self.controls.vision_enabled:  # switched off meanwhile
+                    await unload_llama_server(self.settings)
             else:
                 logger.warning(
                     "llama-server not up; skipping VL "

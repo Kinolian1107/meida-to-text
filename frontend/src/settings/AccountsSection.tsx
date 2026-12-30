@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
-import { api, AccountItem } from "../api";
+import { api, AccountItem, messageOf } from "../api";
 
-export default function AccountsPage() {
+export default function AccountsSection() {
   const [items, setItems] = useState<AccountItem[]>([]);
   const [label, setLabel] = useState("個人 YouTube");
   const [cookies, setCookies] = useState("");
@@ -14,7 +14,7 @@ export default function AccountsPage() {
   }
 
   useEffect(() => {
-    refresh().catch((e) => setError(String(e)));
+    refresh().catch((e) => setError(messageOf(e)));
     const q = new URLSearchParams(window.location.search);
     if (q.get("google") === "ok") setMsg("Google Drive 授權成功");
   }, []);
@@ -28,7 +28,7 @@ export default function AccountsPage() {
       setMsg("已新增 YouTube cookies（加密存放於本機）");
       await refresh();
     } catch (err) {
-      setError(String(err));
+      setError(messageOf(err));
     }
   }
 
@@ -38,13 +38,13 @@ export default function AccountsPage() {
       const { url } = await api.googleAuthUrl(driveLabel);
       window.location.href = url;
     } catch (err) {
-      setError(String(err));
+      setError(messageOf(err));
     }
   }
 
   return (
     <div>
-      <h1>帳號管理</h1>
+      <h2>帳號管理</h2>
       <p className="muted">
         憑證僅加密存放於本機 SQLite。離開本機的只有校稿／摘要文字（不含 cookies / token）。
       </p>
@@ -71,7 +71,7 @@ export default function AccountsPage() {
                     setMsg("驗證成功");
                     await refresh();
                   } catch (e) {
-                    setError(String(e));
+                    setError(messageOf(e));
                     await refresh();
                   }
                 }}

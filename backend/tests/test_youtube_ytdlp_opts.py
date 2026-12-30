@@ -14,10 +14,7 @@ def test_pins_player_clients_away_from_android_vr():
     opts = ytdlp_base_opts(settings)
 
     # Assert
-    assert opts["extractor_args"]["youtube"]["player_client"] == [
-        "tv_simply",
-        "web_embedded",
-    ]
+    assert opts["extractor_args"]["youtube"]["player_client"] == ["web_embedded"]
 
 
 def test_omits_player_client_when_setting_is_blank():
@@ -158,7 +155,4 @@ def test_returns_a_fresh_dict_per_call():
     second = ytdlp_base_opts(settings)
 
     # Assert
-    assert second["extractor_args"]["youtube"]["player_client"] == [
-        "tv_simply",
-        "web_embedded",
-    ]
+    assert second["extractor_args"]["youtube"]["player_client"] == ["web_embedded"]
