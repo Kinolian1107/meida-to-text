@@ -20,6 +20,7 @@ from app.pipeline.errors import (
     VideoUnavailableError,
     YtdlpExtractFailedError,
 )
+from app.pipeline.livestream_retry import unfinished_livestream_download, vod_is_ready
 
 logger = logging.getLogger(__name__)
 
@@ -153,8 +154,9 @@ def probe_youtube(url: str, settings: Settings) -> dict[str, Any]:
     else:
         message = "無字幕，將下載影片後以 WhisperX 轉錄"
 
-    if live_status == "post_live":
-        message += "；⚠️ 直播剛結束，YouTube 尚在轉檔，現在處理可能因片段缺失而失敗，建議稍後再試"
+    ready = vod_is_ready(info)
+    if not ready:
+        message += "；直播尚未轉成可下載的完整檔，會等可以抓時再自動處理"
 
     return {
         "title": info.get("title"),
@@ -169,6 +171,7 @@ def probe_youtube(url: str, settings: Settings) -> dict[str, Any]:
         "channel": info.get("channel") or info.get("uploader"),
         "channel_id": info.get("channel_id"),
         "live_status": live_status,
+        "vod_ready": ready,
         "timestamp": info.get("release_timestamp") or info.get("timestamp"),
     }
 
@@ -330,7 +333,11 @@ def fetch_youtube(
     time.sleep(max(0, settings.ytdlp_sleep_seconds))
 
     probe = probe_youtube(url, settings)
-    if probe.get("live_status") == "post_live":
+    if probe.get("vod_ready") is False or probe.get("live_status") in {
+        "is_live",
+        "is_upcoming",
+        "post_live",
+    }:
         raise LivestreamProcessingError()
     caption_source = probe["caption_source"]
     caption_lang = probe["caption_lang"]
@@ -393,7 +400,12 @@ def fetch_youtube(
                     caption_path = dest
 
     # Always download video for frame analysis (spec)
-    _download_media_with_retry(url, base_opts)
+    try:
+        _download_media_with_retry(url, base_opts)
+    except Exception as exc:
+        if unfinished_livestream_download(exc, probe):
+            raise LivestreamProcessingError() from exc
+        raise
 
     media_files = [
         p
@@ -405,6 +417,12 @@ def fetch_youtube(
     if not media_files:
         raise YtdlpExtractFailedError("下載完成但找不到媒體檔")
     media_path = max(media_files, key=lambda p: p.stat().st_size)
+    if media_path.stat().st_size == 0 and probe.get("live_status") in {
+        "is_live",
+        "post_live",
+        "was_live",
+    }:
+        raise LivestreamProcessingError()
 
     # Normalize name to media.{ext}
     final_media = out_dir / f"media{media_path.suffix.lower()}"

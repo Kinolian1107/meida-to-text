@@ -13,6 +13,7 @@ from app.db.category_store import CategoryStore
 from app.db.control_store import ControlStore
 from app.db.sqlite_store import SQLiteStore
 from app.db.subscription_store import SubscriptionStore
+from app.pipeline.livestream_retry import stream_not_ready
 from app.pipeline.source_identity import LookupQuery, collect_matches
 from app.pipeline.youtube import probe_youtube
 from app.pipeline.youtube_feed import FeedEntry, fetch_entries
@@ -26,7 +27,6 @@ MAX_PROBE_ATTEMPTS = 96
 SLOW_RETRY_AFTER = timedelta(hours=6)
 # How many of a new subscription's newest uploads are probed for pending livestreams.
 SEED_PROBE_LIMIT = 5
-NOT_READY_LIVE_STATUSES = {"is_upcoming", "is_live", "post_live"}
 # yt-dlp raises (rather than returning is_upcoming) for scheduled streams/premieres.
 NOT_STARTED_RE = re.compile(r"will begin in|premieres in|premiere will begin", re.IGNORECASE)
 
@@ -151,7 +151,7 @@ class SubscriptionPoller:
                 probe = await asyncio.to_thread(
                     self.probe, watch_url(entry.video_id), self.settings
                 )
-                not_ready = probe.get("live_status") in NOT_READY_LIVE_STATUSES
+                not_ready = stream_not_ready(probe)
             except Exception as exc:
                 not_ready = bool(NOT_STARTED_RE.search(str(exc)))
             if not_ready:
@@ -204,7 +204,7 @@ class SubscriptionPoller:
             self.subs.set_item(yt_video_id, state=item["state"], attempts=attempts)
             return str(exc)
 
-        if probe.get("live_status") in NOT_READY_LIVE_STATUSES:
+        if stream_not_ready(probe):
             return None
 
         if item["state"] == "unverified" and not _is_newer_than_baseline(probe, sub):

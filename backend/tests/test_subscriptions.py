@@ -298,6 +298,19 @@ async def test_undated_fallback_entry_is_checked_against_baseline(env, probe_ext
     assert env.subs.get_item(VID_A)["state"] == expected
 
 
+async def test_was_live_but_incomplete_vod_stays_waiting(env):
+    env.feed.append(_entry(VID_A))
+    env.probes[VID_A] = {
+        "live_status": "was_live",
+        "vod_ready": False,
+        "title": "盤中速解讀",
+    }
+    await env.poller.check_all()
+    assert env.worker.enqueued == []
+    assert env.subs.get_item(VID_A)["state"] == "waiting"
+    assert env.subs.get_item(VID_A)["attempts"] == 0
+
+
 async def test_trigger_coalesces_while_a_check_is_pending(env):
     env.poller.trigger()
     env.poller.trigger()

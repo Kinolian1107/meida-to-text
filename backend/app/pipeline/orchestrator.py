@@ -14,7 +14,20 @@ from app.events import progress_hub
 from app.models.schemas import STAGE_LABELS
 from app.pipeline.asr import load_transcript, run_whisperx
 from app.pipeline.cloud_llm import CloudLLMClient
-from app.pipeline.errors import AsrPausedError, PipelineError, VlFailedError
+from app.pipeline.errors import (
+    AsrPausedError,
+    LivestreamProcessingError,
+    PipelineError,
+    VlFailedError,
+)
+from app.pipeline.livestream_retry import (
+    WAITING_STAGE,
+    DeferJob,
+    discard_partial_download,
+    next_retry_at,
+    plan_retry,
+    video_meta,
+)
 from app.pipeline.extract import run_extract
 from app.pipeline.frames_vl import describe_frames, load_frame_descriptions
 from app.pipeline.gpu_lock import llama_server_is_up
@@ -84,8 +97,12 @@ class PipelineOrchestrator:
             return
 
         work_dir = video_work_dir(self.settings, video_id)
+        deferred: DeferJob | None = None
         try:
             await self._run_inner(video_id, video, work_dir)
+        except LivestreamProcessingError:
+            logger.info("Livestream %s is not downloadable yet", video_id)
+            deferred = self._defer_livestream(video_id, work_dir)
         except AsrPausedError:
             self._park_for_asr(video_id)
         except PipelineError as exc:
@@ -131,6 +148,47 @@ class PipelineOrchestrator:
                     "error_message": msg,
                 },
             )
+        if deferred is not None:
+            raise deferred
+
+    def _defer_livestream(self, video_id: str, work_dir: Path) -> DeferJob | None:
+        """Park a not-yet-downloadable livestream. None means we gave up."""
+        video = self.store.get_video(video_id) or {}
+        meta = video_meta(video)
+        attempts_so_far = int((meta.get("livestream_retry") or {}).get("attempts") or 0)
+        action, delay, warning = plan_retry(attempts_so_far)
+        attempts = attempts_so_far + 1
+        discard_partial_download(work_dir)
+        if action == "fail" or delay is None:
+            self.store.update_video(video_id, meta={**meta, "livestream_retry": {"attempts": attempts}})
+            self._mark_failed(video_id, "LIVESTREAM_PROCESSING", warning or "直播轉檔失敗")
+            return None
+        meta["livestream_retry"] = {
+            "attempts": attempts,
+            "not_before": next_retry_at(attempts),
+        }
+        self.store.update_video(video_id, meta=meta)
+        stage = WAITING_STAGE if warning is None else f"{WAITING_STAGE}（已試 {attempts} 次）"
+        self.store.update_job(
+            video_id,
+            status="pending",
+            stage_label=stage,
+            progress=5,
+            error_code="LIVESTREAM_PROCESSING" if warning else None,
+            error_message=warning,
+        )
+        self._publish(
+            video_id,
+            status="pending",
+            stage_label=stage,
+            progress=5,
+            error_code="LIVESTREAM_PROCESSING" if warning else None,
+            error_message=warning,
+        )
+        logger.info(
+            "Livestream %s retry %s scheduled in %ss", video_id, attempts, delay
+        )
+        return DeferJob(video_id, delay)
 
     def _require_asr(self) -> None:
         if not self.controls.asr_enabled:
@@ -142,6 +200,24 @@ class PipelineOrchestrator:
         self.store.update_job(video_id, **parked)
         self._publish(video_id, **parked, error_code=None, error_message=None)
         logger.info("Speech recognition is off; %s parked", video_id)
+
+    def _mark_failed(self, video_id: str, code: str, message: str) -> None:
+        self.store.update_job(
+            video_id,
+            status="failed",
+            stage_label=STAGE_LABELS["failed"],
+            progress=100,
+            error_code=code,
+            error_message=message,
+        )
+        self._publish(
+            video_id,
+            status="failed",
+            stage_label=STAGE_LABELS["failed"],
+            progress=100,
+            error_code=code,
+            error_message=message,
+        )
 
     def _publish(self, video_id: str, **payload: Any) -> None:
         body = {"id": video_id, **payload}

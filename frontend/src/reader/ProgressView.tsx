@@ -3,6 +3,8 @@ import { api, VideoStatus } from "../api";
 import { useLibrary } from "../layout/LibraryContext";
 
 function waitingHint(stageLabel: string): string {
+  if (stageLabel.startsWith("等直播轉檔"))
+    return "直播剛結束，YouTube 還在轉完整檔。會自動再抓，長片有時要等約 2 小時。";
   if (stageLabel === "等音訊辨識開啟")
     return "音訊辨識目前是關的。在畫面上方的控制器打開後，這支會接著處理。";
   return "完成後會自動顯示摘要，可以先去看別支。";
@@ -40,7 +42,9 @@ export default function ProgressView({
           <div className="progress-bar">
             <span style={{ width: `${video.progress}%` }} />
           </div>
-          <p className="muted">{waitingHint(video.stage_label)}</p>
+          <p className="muted">
+            {waitingHint(video.stage_label)}
+          </p>
         </>
       )}
       {video.error_code && (
