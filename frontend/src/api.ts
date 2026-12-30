@@ -55,6 +55,7 @@ export type VideoStatus = {
   channel_name: string | null;
   channel_key: string | null;
   subscription_id: string | null;
+  subscription_keywords: string[];
   tags: TagItem[];
   can_retranscribe_locally: boolean;
   correction?: CorrectionInfo | null;
@@ -232,6 +233,7 @@ export type Subscription = {
   title: string;
   category: string;
   enabled: boolean;
+  keywords: string[];
   last_checked_at: string | null;
   last_error: string | null;
 };
@@ -280,13 +282,21 @@ export const api = {
   subscribeFromVideo: (videoId: string) =>
     req<Subscription>(`/api/videos/${videoId}/subscribe`, { method: "POST" }),
   listSubscriptions: () => req<Subscription[]>("/api/subscriptions"),
-  createSubscription: (url: string, category: string, backfill: boolean) =>
+  createSubscription: (
+    url: string,
+    category: string,
+    backfill: boolean,
+    keywords: string[] = [],
+  ) =>
     req<Subscription>("/api/subscriptions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, category, backfill }),
+      body: JSON.stringify({ url, category, backfill, keywords }),
     }),
-  updateSubscription: (id: string, patch: { category?: string; enabled?: boolean }) =>
+  updateSubscription: (
+    id: string,
+    patch: { category?: string; enabled?: boolean; keywords?: string[] },
+  ) =>
     req<Subscription>(`/api/subscriptions/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },

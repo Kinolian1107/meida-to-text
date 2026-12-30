@@ -283,6 +283,22 @@ label.inline-check {
   margin-bottom: 0.75rem;
 }
 
+label.keyword-line {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  margin: 0.4rem 0 0;
+  font-size: 0.82rem;
+}
+
+label.keyword-line input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.28rem 0.5rem;
+  font-size: 0.85rem;
+}
+
 .modal-overlay {
   position: fixed;
   inset: 0;

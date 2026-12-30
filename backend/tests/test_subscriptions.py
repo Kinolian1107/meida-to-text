@@ -27,11 +27,14 @@ VID_A = "aaaaaaaaaaa"
 VID_B = "bbbbbbbbbbb"
 
 
-def _entry(video_id: str, *, short: bool = False, hours_ago: float = -1) -> FeedEntry:
+def _entry(
+    video_id: str, *, short: bool = False, hours_ago: float = -1, title: str = ""
+) -> FeedEntry:
     return FeedEntry(
         video_id=video_id,
         is_short=short,
         published=datetime.now(timezone.utc) - timedelta(hours=hours_ago),
+        title=title,
     )
 
 
@@ -76,6 +79,7 @@ def test_parse_feed_marks_shorts():
     xml = f"""<?xml version="1.0"?>
     <feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">
       <entry><yt:videoId>{VID_A}</yt:videoId>
+        <title>陳嘉偉 股市總司令</title>
         <link rel="alternate" href="https://www.youtube.com/watch?v={VID_A}"/>
         <published>2026-12-17T01:00:00+00:00</published></entry>
       <entry><yt:videoId>{VID_B}</yt:videoId>
@@ -85,6 +89,7 @@ def test_parse_feed_marks_shorts():
     entries = parse_feed(xml)
     assert [(e.video_id, e.is_short) for e in entries] == [(VID_A, False), (VID_B, True)]
     assert entries[0].published == datetime(2026, 12, 17, 1, tzinfo=timezone.utc)
+    assert entries[0].title == "陳嘉偉 股市總司令"
 
 
 @pytest.mark.parametrize(
@@ -299,7 +304,7 @@ async def test_undated_fallback_entry_is_checked_against_baseline(env, probe_ext
 
 
 async def test_was_live_but_incomplete_vod_stays_waiting(env):
-    env.feed.append(_entry(VID_A))
+    env.feed.append(_entry(VID_A, title="盤中速解讀"))
     env.probes[VID_A] = {
         "live_status": "was_live",
         "vod_ready": False,
@@ -309,6 +314,142 @@ async def test_was_live_but_incomplete_vod_stays_waiting(env):
     assert env.worker.enqueued == []
     assert env.subs.get_item(VID_A)["state"] == "waiting"
     assert env.subs.get_item(VID_A)["attempts"] == 0
+
+
+async def test_keyword_keeps_only_matching_titles(env):
+    env.subs.update(env.sub["id"], keywords=["陳嘉偉"])
+    env.feed.extend([
+        _entry(VID_A, title="20261217 1400 陳嘉偉 股市總司令"),
+        _entry(VID_B, title="20261217 1930 徐紹軒 法人軒言"),
+    ])
+    env.probes[VID_A] = {"title": "20261217 1400 陳嘉偉 股市總司令"}
+    env.probes[VID_B] = {"title": "20261217 1930 徐紹軒 法人軒言"}
+    await env.poller.check_all()
+    assert env.subs.get_item(VID_A)["state"] == "queued"
+    assert env.subs.get_item(VID_B)["state"] == "filtered"
+    assert len(env.worker.enqueued) == 1
+
+
+async def test_keyword_match_is_case_insensitive_and_any_word(env):
+    env.subs.update(env.sub["id"], keywords=["Lutnick", "陳嘉偉"])
+    env.feed.append(_entry(VID_A, title="Tonight with LUTNICK"))
+    env.probes[VID_A] = {"title": "Tonight with LUTNICK"}
+    await env.poller.check_all()
+    assert env.subs.get_item(VID_A)["state"] == "queued"
+
+
+async def test_clearing_keywords_queues_a_filtered_video(env):
+    env.subs.update(env.sub["id"], keywords=["陳嘉偉"])
+    env.feed.append(_entry(VID_A, title="徐紹軒 法人軒言"))
+    await env.poller.check_all()
+    assert env.subs.get_item(VID_A)["state"] == "filtered"
+    assert env.worker.enqueued == []
+
+    env.subs.update(env.sub["id"], keywords=[])
+    env.probes[VID_A] = {"title": "徐紹軒 法人軒言"}
+    await env.poller.check_all()
+    assert env.subs.get_item(VID_A)["state"] == "queued"
+
+
+async def test_adding_keywords_drops_a_waiting_livestream(env):
+    env.feed.append(_entry(VID_A, title="徐紹軒 直播"))
+    env.probes[VID_A] = {"live_status": "is_live", "title": "徐紹軒 直播"}
+    await env.poller.check_all()
+    assert env.subs.get_item(VID_A)["state"] == "waiting"
+
+    env.subs.update(env.sub["id"], keywords=["陳嘉偉"])
+    await env.poller.check_all()
+    assert env.subs.get_item(VID_A)["state"] == "filtered"
+    assert env.worker.enqueued == []
+
+
+async def test_keyword_does_not_revive_old_or_short_videos(env):
+    env.subs.update(env.sub["id"], keywords=["陳嘉偉"])
+    env.feed.extend([
+        _entry(VID_A, hours_ago=48, title="陳嘉偉 舊片"),
+        _entry(VID_B, short=True, title="陳嘉偉 Shorts"),
+    ])
+    await env.poller.check_all()
+    assert env.subs.get_item(VID_A)["state"] == "seen"
+    assert env.subs.get_item(VID_B)["state"] == "skipped"
+    assert env.worker.enqueued == []
+
+
+async def test_undated_entry_without_title_is_filtered_after_probe(env):
+    env.subs.update(env.sub["id"], keywords=["陳嘉偉"])
+    env.feed.append(FeedEntry(video_id=VID_A))
+    env.probes[VID_A] = {"title": "別人的節目", "timestamp": 4_102_444_800}
+    await env.poller.check_all()
+    assert env.subs.get_item(VID_A)["state"] == "filtered"
+    assert env.worker.enqueued == []
+
+
+def test_backfill_picks_the_newest_matching_video(env, monkeypatch):
+    channel_id = "UC" + "e" * 22
+    monkeypatch.setattr(
+        subs_api, "resolve_channel", lambda raw, settings: (channel_id, "多人台")
+    )
+    env.feed.extend([
+        _entry(VID_A, hours_ago=1, title="徐紹軒 法人軒言"),
+        _entry(VID_B, hours_ago=3, title="陳嘉偉 股市總司令"),
+    ])
+    res = _client(env).post(
+        "/api/subscriptions",
+        json={"url": "@mix", "category": "財經", "backfill": True, "keywords": ["陳嘉偉"]},
+    )
+    assert res.status_code == 201
+    assert res.json()["keywords"] == ["陳嘉偉"]
+    assert env.subs.get_item(VID_A)["state"] == "seen"
+    assert env.subs.get_item(VID_B)["state"] == "waiting"
+
+
+def test_patch_keywords_normalizes_and_rejects_long_words(env):
+    res = _client(env).patch(
+        f"/api/subscriptions/{env.sub['id']}",
+        json={"keywords": [" 陳嘉偉 ", "陳嘉偉", "lutnick"]},
+    )
+    assert res.status_code == 200
+    assert res.json()["keywords"] == ["陳嘉偉", "lutnick"]
+
+    too_long = _client(env).patch(
+        f"/api/subscriptions/{env.sub['id']}",
+        json={"keywords": ["字" * 41]},
+    )
+    assert too_long.status_code == 400
+    assert env.subs.get(env.sub["id"])["keywords"] == ["陳嘉偉", "lutnick"]
+
+
+def test_keywords_column_is_added_to_an_existing_db(tmp_path: Path):
+    store = SQLiteStore(tmp_path / "old.db")
+    with store.connect() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE subscriptions (
+                id TEXT PRIMARY KEY,
+                channel_id TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL,
+                category TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                since TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                last_checked_at TEXT,
+                last_error TEXT
+            );
+            CREATE TABLE subscription_items (
+                yt_video_id TEXT PRIMARY KEY,
+                subscription_id TEXT NOT NULL,
+                state TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                video_id TEXT,
+                updated_at TEXT NOT NULL
+            );
+            """
+        )
+    subs = SubscriptionStore(store)
+    sub = subs.create(channel_id=CHANNEL_ID, title="舊庫", category="財經", keywords=["陳嘉偉"])
+    assert sub["keywords"] == ["陳嘉偉"]
+    subs.seed(sub["id"], [VID_A], titles={VID_A: "陳嘉偉"})
+    assert subs.get_item(VID_A)["title"] == "陳嘉偉"
 
 
 async def test_trigger_coalesces_while_a_check_is_pending(env):

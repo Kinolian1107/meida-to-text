@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { api, messageOf } from "../api";
 import CategorySelect from "../components/CategorySelect";
+import { parseKeywords } from "../components/KeywordEditor";
 import Modal from "../components/Modal";
 import { useLibrary } from "./LibraryContext";
 
@@ -16,6 +17,7 @@ export default function SubscribeDialog({
   const { refresh, notify, notifyError } = useLibrary();
   const [category, setCategory] = useState(initialCategory);
   const [backfill, setBackfill] = useState(false);
+  const [keywords, setKeywords] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,8 +26,13 @@ export default function SubscribeDialog({
     setBusy(true);
     setError(null);
     try {
-      const sub = await api.createSubscription(channel, category, backfill);
-      notify(`已訂閱「${sub.title}」`);
+      const words = parseKeywords(keywords);
+      const sub = await api.createSubscription(channel, category, backfill, words);
+      notify(
+        words.length
+          ? `已訂閱「${sub.title}」，之後只處理標題含「${words.join("、")}」的新片`
+          : `已訂閱「${sub.title}」`,
+      );
       refresh();
       onClose();
       // Already subscribed by now, so a failed check is only worth a notice.
@@ -41,10 +48,18 @@ export default function SubscribeDialog({
       <form onSubmit={onSubmit}>
         <h2>這是頻道網址，要訂閱嗎？</h2>
         <p className="break-anywhere">{channel}</p>
-        <p className="muted">之後有新影片就會自動轉逐字稿與摘要。</p>
+        <p className="muted">之後有新影片就會自動轉逐字稿與摘要。多人的頻道可只收標題含特定字的影片。</p>
         <label>
           分類
           <CategorySelect value={category} emptyLabel="每支自動分類" onChange={setCategory} />
+        </label>
+        <label>
+          只收標題含（可空白）
+          <input
+            value={keywords}
+            onChange={(e) => setKeywords(e.target.value)}
+            placeholder="空白＝全部。例：陳嘉偉"
+          />
         </label>
         <label className="inline-check">
           <input

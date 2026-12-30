@@ -26,6 +26,7 @@ async def create_channel_subscription(
     title: str,
     category: str,
     backfill: bool = False,
+    keywords: list[str] | None = None,
 ) -> dict[str, Any]:
     if subs.get_by_channel(channel_id):
         raise AlreadySubscribedError(channel_id)
@@ -37,12 +38,19 @@ async def create_channel_subscription(
     except Exception as exc:
         raise FeedUnavailableError(str(exc)) from exc
 
-    waiting = await poller.pick_initial_waiting(entries, backfill=backfill)
+    keywords = keywords or []
+    waiting = await poller.pick_initial_waiting(entries, backfill=backfill, keywords=keywords)
     # No await between create and seeding: the poller must not see a half-seeded row.
     try:
-        sub = subs.create(channel_id=channel_id, title=title, category=category)
+        sub = subs.create(
+            channel_id=channel_id, title=title, category=category, keywords=keywords
+        )
     except sqlite3.IntegrityError as exc:
         raise AlreadySubscribedError(channel_id) from exc
-    subs.seed(sub["id"], waiting, state="waiting")
-    subs.seed(sub["id"], [e.video_id for e in entries])
+    titles = {e.video_id: e.title.strip() for e in entries if e.title.strip()}
+    published = {
+        e.video_id: e.published.isoformat() for e in entries if e.published is not None
+    }
+    subs.seed(sub["id"], waiting, state="waiting", titles=titles, published=published)
+    subs.seed(sub["id"], [e.video_id for e in entries], titles=titles, published=published)
     return sub

@@ -143,6 +143,16 @@ def _subscriptions_by_channel(request: Request) -> dict[str, str]:
     return {s["channel_id"]: s["id"] for s in request.app.state.sub_store.list()}
 
 
+def _subscription_keywords(request: Request, video: dict) -> list[str]:
+    channel_id = video.get("channel_id")
+    if not channel_id:
+        return []
+    for sub in request.app.state.sub_store.list():
+        if sub["channel_id"] == channel_id:
+            return list(sub.get("keywords") or [])
+    return []
+
+
 def _channel_fields(video: dict, subscriptions: dict[str, str]) -> dict:
     channel_id = video.get("channel_id")
     return {
@@ -480,6 +490,7 @@ async def video_status(request: Request, video_id: str):
         media_type=video.get("media_type") or "video",
         has_media=_resolve_media_path(settings, video) is not None,
         **_channel_fields(video, _subscriptions_by_channel(request)),
+        subscription_keywords=_subscription_keywords(request, video),
         tags=[TagItem(**t) for t in store.get_tags_for_videos([video_id])[video_id]],
         can_retranscribe_locally=caption in ("auto", "manual"),
         correction=_correction_info(request, video_id),

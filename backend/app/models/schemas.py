@@ -82,6 +82,7 @@ class VideoStatusResponse(BaseModel):
     channel_name: str | None = None
     channel_key: str | None = None
     subscription_id: str | None = None
+    subscription_keywords: list[str] = Field(default_factory=list)
     tags: list["TagItem"] = Field(default_factory=list)
     can_retranscribe_locally: bool = False
     correction: CorrectionInfo | None = None

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, messageOf, TagKind, VideoStatus } from "../api";
 import CategorySelect from "../components/CategorySelect";
+import KeywordEditor from "../components/KeywordEditor";
 import TagChips from "../components/TagChips";
 import { formatDateTime } from "../format";
 import { useLibrary } from "../layout/LibraryContext";
@@ -107,7 +108,7 @@ function VideoReader({ id }: { id: string }) {
         return `已取消訂閱「${channel_name}」`;
       }
       const sub = await api.subscribeFromVideo(id);
-      return `已訂閱「${sub.title}」，之後的新影片會自動處理`;
+      return `已訂閱「${sub.title}」，之後的新片會自動處理。多人頻道可在下面填關鍵字`;
     });
     setSubscribing(false);
   }
@@ -157,6 +158,22 @@ function VideoReader({ id }: { id: string }) {
             }}
           />
         </div>
+        {video.subscription_id && (
+          <KeywordEditor
+            keywords={video.subscription_keywords ?? []}
+            disabled={subscribing}
+            label={`${video.channel_name ?? "這個頻道"} 的關鍵字`}
+            onSave={(keywords) =>
+              run(async () => {
+                await api.updateSubscription(video.subscription_id!, { keywords });
+                api.checkSubscriptions().catch(notifyError);
+                return keywords.length
+                  ? `之後只處理標題含「${keywords.join("、")}」的新片`
+                  : "已改回處理這個頻道的全部新片";
+              })
+            }
+          />
+        )}
         {offerChannel && (
           <p className="muted reader-offer">
             只改了這一支。

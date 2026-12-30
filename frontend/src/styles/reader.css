@@ -43,6 +43,10 @@ kbd {
   margin-top: 0.8rem;
 }
 
+.reader-head > label.keyword-line {
+  margin-top: 0.65rem;
+}
+
 .reader-offer {
   margin: 0.5rem 0 0;
 }

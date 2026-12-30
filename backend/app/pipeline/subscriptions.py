@@ -29,10 +29,81 @@ SLOW_RETRY_AFTER = timedelta(hours=6)
 SEED_PROBE_LIMIT = 5
 # yt-dlp raises (rather than returning is_upcoming) for scheduled streams/premieres.
 NOT_STARTED_RE = re.compile(r"will begin in|premieres in|premiere will begin", re.IGNORECASE)
+# Open items can move between these as the keyword list changes. `skipped` (Shorts)
+# and `seen` (already in the baseline) stay put; `queued` is not recalled.
+_RECONCILABLE = ("waiting", "unverified", "filtered")
+MAX_KEYWORDS = 20
+MAX_KEYWORD_LEN = 40
+_KEYWORD_SPLIT = re.compile(r"[,，、;\n]+")
 
 
 def watch_url(yt_video_id: str) -> str:
     return f"https://www.youtube.com/watch?v={yt_video_id}"
+
+
+def normalize_keywords(raw: list[str]) -> list[str]:
+    """Trim, split, and dedupe. Empty means the whole channel is processed."""
+    seen: list[str] = []
+    folded: set[str] = set()
+    for item in raw:
+        for part in _KEYWORD_SPLIT.split(str(item)):
+            word = " ".join(part.split())
+            if not word:
+                continue
+            if len(word) > MAX_KEYWORD_LEN:
+                raise ValueError(f"關鍵字最多 {MAX_KEYWORD_LEN} 個字")
+            key = word.casefold()
+            if key in folded:
+                continue
+            folded.add(key)
+            seen.append(word)
+    if len(seen) > MAX_KEYWORDS:
+        raise ValueError(f"關鍵字最多 {MAX_KEYWORDS} 個")
+    return seen
+
+
+def title_matches(title: str, keywords: list[str]) -> bool:
+    """True when no keywords are set, or the title contains any of them."""
+    if not keywords:
+        return True
+    folded = title.casefold()
+    return any(word.casefold() in folded for word in keywords)
+
+
+def initial_state(entry: FeedEntry, *, since: datetime, keywords: list[str]) -> str:
+    """State for a video id this subscription has never seen.
+
+    Keyword misses are `filtered`, distinct from Shorts (`skipped`), so a later
+    edit of the keyword list can bring them back.
+    """
+    if entry.published is not None and entry.published < since:
+        return "seen"
+    if entry.is_short:
+        return "skipped"
+    if keywords and entry.title.strip() and not title_matches(entry.title, keywords):
+        return "filtered"
+    if entry.published is None:
+        return "unverified"
+    return "waiting"
+
+
+def _resume_state(item: dict[str, Any], since: datetime) -> str:
+    raw = item.get("published")
+    if not raw:
+        return "unverified"
+    published = datetime.fromisoformat(raw)
+    if published.tzinfo is None:
+        published = published.replace(tzinfo=timezone.utc)
+    if published < since:
+        return "seen"
+    return "waiting"
+
+
+def _published_from_probe(probe: dict[str, Any]) -> str | None:
+    timestamp = probe.get("timestamp")
+    if isinstance(timestamp, (int, float)) and timestamp > 0:
+        return datetime.fromtimestamp(timestamp, timezone.utc).isoformat()
+    return None
 
 
 def _is_backing_off(item: dict[str, Any]) -> bool:
@@ -125,6 +196,7 @@ class SubscriptionPoller:
             errors.append(f"讀取頻道失敗：{exc}")
 
         self._record_new(sub, entries)
+        self._reconcile_keywords(sub)
         for yt_video_id in self.subs.waiting_ids(sub["id"]):
             error = await self._process(sub, yt_video_id)
             if error:
@@ -136,24 +208,38 @@ class SubscriptionPoller:
             last_error="\n".join(errors)[:2000] or None,
         )
 
-    async def pick_initial_waiting(self, entries: list[FeedEntry], *, backfill: bool) -> list[str]:
+    async def pick_initial_waiting(
+        self,
+        entries: list[FeedEntry],
+        *,
+        backfill: bool,
+        keywords: list[str] | None = None,
+    ) -> list[str]:
         """Which of a new subscription's existing uploads should still be processed.
 
         Streams that have not finished yet (they are new content once they do)
-        and, with `backfill`, the newest finished video. Run before the
-        subscription row exists, so a concurrent poll cannot mark them seen.
+        and, with `backfill`, the newest finished video whose title matches.
+        Run before the subscription row exists, so a concurrent poll cannot mark
+        them seen.
         """
+        keywords = keywords or []
         waiting: list[str] = []
         backfill_pending = backfill
         candidates = [e for e in entries if not e.is_short][:SEED_PROBE_LIMIT]
         for entry in candidates:
+            if keywords and entry.title.strip() and not title_matches(entry.title, keywords):
+                continue
+            probed_title = entry.title.strip()
             try:
                 probe = await asyncio.to_thread(
                     self.probe, watch_url(entry.video_id), self.settings
                 )
                 not_ready = stream_not_ready(probe)
+                probed_title = probed_title or (probe.get("title") or "")
             except Exception as exc:
                 not_ready = bool(NOT_STARTED_RE.search(str(exc)))
+            if keywords and not title_matches(probed_title, keywords):
+                continue
             if not_ready:
                 waiting.append(entry.video_id)
             elif backfill_pending:
@@ -163,17 +249,47 @@ class SubscriptionPoller:
 
     def _record_new(self, sub: dict[str, Any], entries: list[FeedEntry]) -> None:
         since = datetime.fromisoformat(sub["since"])
+        keywords = list(sub.get("keywords") or [])
+        titles: dict[str, str] = {}
+        published: dict[str, str] = {}
         for entry in entries:
-            if entry.published is not None and entry.published < since:
-                state = "seen"
-            elif entry.is_short:
-                state = "skipped"
-            elif entry.published is None:
-                # yt-dlp fallback entries carry no date; checked after probing.
-                state = "unverified"
-            else:
-                state = "waiting"
-            self.subs.seed(sub["id"], [entry.video_id], state=state)
+            title = entry.title.strip()
+            if title:
+                titles[entry.video_id] = title
+            if entry.published is not None:
+                published[entry.video_id] = entry.published.isoformat()
+            self.subs.seed(
+                sub["id"],
+                [entry.video_id],
+                state=initial_state(entry, since=since, keywords=keywords),
+                titles={entry.video_id: title} if title else None,
+                published={entry.video_id: published[entry.video_id]}
+                if entry.video_id in published
+                else None,
+            )
+        self.subs.note_meta(titles, published)
+
+    def _reconcile_keywords(self, sub: dict[str, Any]) -> None:
+        """Apply the current keyword list to items that are not finished yet."""
+        keywords = list(sub.get("keywords") or [])
+        since = datetime.fromisoformat(sub["since"])
+        for item in self.subs.items_in_states(sub["id"], _RECONCILABLE):
+            title = (item.get("title") or "").strip()
+            if keywords and title and not title_matches(title, keywords):
+                if item["state"] != "filtered":
+                    self.subs.set_item(
+                        item["yt_video_id"], state="filtered", attempts=item["attempts"]
+                    )
+                continue
+            if item["state"] == "filtered" and title_matches(title, keywords):
+                # No keywords, or the stored title now matches. An empty title
+                # only matches when the filter was cleared (title_matches is
+                # true for an empty keyword list).
+                self.subs.set_item(
+                    item["yt_video_id"],
+                    state=_resume_state(item, since),
+                    attempts=item["attempts"],
+                )
 
     async def _process(self, sub: dict[str, Any], yt_video_id: str) -> str | None:
         """Try to queue one waiting video. Returns an error message, if any."""
@@ -183,11 +299,20 @@ class SubscriptionPoller:
         if _is_backing_off(item):
             return f"已連續失敗 {item['attempts']} 次，改為每 6 小時重試"
         url = watch_url(yt_video_id)
+        keywords = list(sub.get("keywords") or [])
         existing = collect_matches(
             self.store.list_videos(), [LookupQuery(source_type="youtube", url=url)]
         )
         if existing:
             video = existing[0].video
+            filename = (video.get("filename") or "").strip()
+            if keywords and not title_matches(filename, keywords):
+                if filename:
+                    self.subs.note_meta({yt_video_id: filename})
+                self.subs.set_item(
+                    yt_video_id, state="filtered", attempts=item["attempts"]
+                )
+                return None
             if sub["category"] and not video.get("category"):
                 CategoryStore(self.store).assign(
                     video["id"], sub["category"], "subscription"
@@ -203,6 +328,20 @@ class SubscriptionPoller:
             attempts = item["attempts"] + 1
             self.subs.set_item(yt_video_id, state=item["state"], attempts=attempts)
             return str(exc)
+
+        probe_title = (probe.get("title") or "").strip()
+        published = _published_from_probe(probe)
+        if probe_title or published:
+            self.subs.note_meta(
+                {yt_video_id: probe_title} if probe_title else None,
+                {yt_video_id: published} if published else None,
+                overwrite=True,
+            )
+        title = probe_title or (item.get("title") or "")
+        if keywords and not title_matches(title, keywords):
+            self.subs.set_item(yt_video_id, state="filtered", attempts=item["attempts"])
+            logger.info("Subscription %s filtered %s (keyword)", sub["title"], yt_video_id)
+            return None
 
         if stream_not_ready(probe):
             return None

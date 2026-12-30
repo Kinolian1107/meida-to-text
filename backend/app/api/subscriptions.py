@@ -14,6 +14,7 @@ from app.pipeline.subscription_create import (
     FeedUnavailableError,
     create_channel_subscription,
 )
+from app.pipeline.subscriptions import normalize_keywords
 from app.pipeline.youtube_feed import (
     InvalidChannelError,
     normalize_channel_input,
@@ -32,11 +33,18 @@ class SubscriptionCreate(BaseModel):
     # Blank means "classify each new video on its own".
     category: str = Field(default="", max_length=40)
     backfill: bool = False
+    # Empty = every new upload. Otherwise the title must contain one of these.
+    keywords: list[str] = Field(default_factory=list)
 
 
 class SubscriptionPatch(BaseModel):
     category: str | None = Field(default=None, max_length=40)
     enabled: bool | None = None
+    keywords: list[str] | None = None
+
+
+class SubscribeFromVideo(BaseModel):
+    keywords: list[str] = Field(default_factory=list)
 
 
 class SubscriptionItem(BaseModel):
@@ -45,8 +53,16 @@ class SubscriptionItem(BaseModel):
     title: str
     category: str
     enabled: bool
+    keywords: list[str] = Field(default_factory=list)
     last_checked_at: str | None
     last_error: str | None
+
+
+def _keywords_or_400(raw: list[str]) -> list[str]:
+    try:
+        return normalize_keywords(raw)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 class DigestItem(BaseModel):
@@ -73,7 +89,12 @@ async def list_subscriptions(request: Request):
 
 
 async def _subscribe(
-    request: Request, channel_id: str, title: str, category: str, backfill: bool
+    request: Request,
+    channel_id: str,
+    title: str,
+    category: str,
+    backfill: bool,
+    keywords: list[str],
 ):
     state = request.app.state
     try:
@@ -84,6 +105,7 @@ async def _subscribe(
             title=title,
             category=category,
             backfill=backfill,
+            keywords=keywords,
         )
     except AlreadySubscribedError as exc:
         raise HTTPException(409, "這個頻道已經訂閱了") from exc
@@ -104,11 +126,15 @@ async def create_subscription(request: Request, body: SubscriptionCreate):
     except Exception as exc:
         logger.warning("Channel resolve failed: %s", exc)
         raise HTTPException(502, "向 YouTube 查詢頻道失敗，請稍後再試") from exc
-    return await _subscribe(request, channel_id, title, category, body.backfill)
+    return await _subscribe(
+        request, channel_id, title, category, body.backfill, _keywords_or_400(body.keywords)
+    )
 
 
 @router.post("/videos/{video_id}/subscribe", response_model=SubscriptionItem, status_code=201)
-async def subscribe_from_video(request: Request, video_id: str):
+async def subscribe_from_video(
+    request: Request, video_id: str, body: SubscribeFromVideo | None = None
+):
     """Subscribe to the channel a library video came from."""
     state = request.app.state
     video = state.store.get_video(video_id)
@@ -134,13 +160,20 @@ async def subscribe_from_video(request: Request, video_id: str):
         title = probe.get("channel") or title or channel_id
         state.category_store.set_channel(video_id, channel_id, title)
     return await _subscribe(
-        request, channel_id, title or channel_id, video.get("category") or "", backfill=False
+        request,
+        channel_id,
+        title or channel_id,
+        video.get("category") or "",
+        backfill=False,
+        keywords=_keywords_or_400(body.keywords if body else []),
     )
 
 
 @router.patch("/subscriptions/{sub_id}", response_model=SubscriptionItem)
 async def patch_subscription(request: Request, sub_id: str, body: SubscriptionPatch):
     fields = body.model_dump(exclude_none=True)
+    if "keywords" in fields:
+        fields["keywords"] = _keywords_or_400(fields["keywords"])
     if "category" in fields:
         category = require_category(request.app.state.category_store, fields["category"])
         fields = {**fields, "category": category or ""}

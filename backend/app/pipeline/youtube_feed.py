@@ -36,6 +36,7 @@ class FeedEntry:
     video_id: str
     is_short: bool = False
     published: datetime | None = None
+    title: str = ""
 
 
 def normalize_channel_input(raw: str) -> str:
@@ -97,11 +98,13 @@ def parse_feed(xml_text: str) -> list[FeedEntry]:
         link = node.find("a:link[@rel='alternate']", NS)
         href = link.get("href", "") if link is not None else ""
         published_text = node.findtext("a:published", default="", namespaces=NS)
+        title = (node.findtext("a:title", default="", namespaces=NS) or "").strip()
         entries.append(
             FeedEntry(
                 video_id=video_id,
                 is_short="/shorts/" in href,
                 published=datetime.fromisoformat(published_text) if published_text else None,
+                title=title,
             )
         )
     return entries
@@ -145,7 +148,8 @@ def _fetch_tabs(channel_id: str, settings: Settings) -> list[FeedEntry]:
         for item in (info or {}).get("entries") or []:
             video_id = (item or {}).get("id") or ""
             if VIDEO_ID_RE.fullmatch(video_id):
-                found[video_id] = FeedEntry(video_id=video_id)
+                title = ((item or {}).get("title") or "").strip()
+                found[video_id] = FeedEntry(video_id=video_id, title=title)
     if len(errors) == 2:
         raise RuntimeError("; ".join(errors))
     return list(found.values())
