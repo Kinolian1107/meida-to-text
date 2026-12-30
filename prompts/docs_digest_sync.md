@@ -1,5 +1,7 @@
 把 media2text 的財經新摘要同步到 claude.ai Doc「財經每日摘要」。
 Doc：https://claude.ai/artifact/8Txh5Aiy6LJReB2HZ62R7S
+排程：Claude Desktop 本機排程，每天 21:00 跑一次，每天在 Doc 加一版（`## YYYY-MM-DD` 段落）。
+抓 7 天是為了補漏：哪天沒跑到，隔天會把漏掉的補回原本的日期段落。
 
 步驟：
 
